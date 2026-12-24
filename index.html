@@ -8,14 +8,20 @@
   <meta name="claude:search" content="A chess visualization and calculation trainer. You study a position, read a sequence of moves or two branching lines without the board moving, then answer questions about the final position by clicking squares; another mode has you rebuild a position from memory, and another asks whether a real game position calls for calculation or a normal move. It has a rating, training and rated modes, and a daily challenge, like a puzzle trainer for blindfold chess." />
 </head>
 <body>
+  <div id="preview" hidden>Private preview: not for distribution</div>
   <header>
     <div class="brand">Visualization Trainer <span class="tag">prototype</span></div>
+    <div class="seg" id="source" hidden title="Where the exercises come from">
+      <button data-src="lichess">Lichess puzzles</button>
+      <button data-src="cvc">Chess Visualization Course</button>
+    </div>
     <nav id="nav">
-      <button data-view="daily">Daily</button>
-      <button data-view="follow">Follow</button>
-      <button data-view="branch">Branches</button>
-      <button data-view="recall">Rebuild</button>
-      <button data-view="cop">Calculate or play?</button>
+      <button data-view="course" data-only="cvc">Course</button>
+      <button data-view="daily" data-only="lichess">Daily</button>
+      <button data-view="follow" data-only="lichess">Follow</button>
+      <button data-view="branch" data-only="lichess">Branches</button>
+      <button data-view="recall" data-only="lichess">Rebuild</button>
+      <button data-view="cop" data-only="lichess">Calculate or play?</button>
       <button data-view="profile">Progress</button>
     </nav>
     <div class="right">
@@ -34,6 +40,7 @@
     <section id="panel"></section>
   </main>
   <footer>
+    <p id="credit" hidden></p>
     Puzzles from the <a href="https://database.lichess.org/#puzzles" target="_blank" rel="noopener">Lichess puzzle database</a> (CC0).
     Board and rules: chessground and chessops by Lichess (GPL-3.0). Daily challenge: the Lichess daily puzzle when it can be reached, otherwise a built-in exercise of the day.
   </footer>

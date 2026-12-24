@@ -3,3 +3,4 @@ dist
 
 # Licensed book content: never commit.
 content-private/
+dist-cvc

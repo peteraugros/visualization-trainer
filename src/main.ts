@@ -9,6 +9,7 @@ import 'chessground/assets/chessground.cburnett.css';
 import './style.css';
 import data from './exercises.json';
 import copData from './cop.json';
+import book from '@cvc-book';
 import { chessgroundDests } from 'chessops/compat';
 import { formatLine, finalQuestions, playLine, posFromFen, type Q, type Line } from './chesslogic';
 import { parsePgn, startingPosition } from 'chessops/pgn';
@@ -28,10 +29,10 @@ const DB = data as unknown as { follow: FollowEx[]; branch: BranchEx[]; recall: 
 
 // ---------- saved progress ----------
 type Result = { t: number; type: string; id: string; score: number; delta: number; rated: boolean };
-type Store = { rating: number; ratedCount: number; mode: 'training' | 'rated'; history: Result[]; daily: Record<string, { score: number; total: number; secs: number }> };
+type Store = { rating: number; ratedCount: number; mode: 'training' | 'rated'; source: 'lichess' | 'cvc'; cvc: Record<number, number>; history: Result[]; daily: Record<string, { score: number; total: number; secs: number }> };
 const KEY = 'vt-progress-v1';
 const store: Store = Object.assign(
-  { rating: 1200, ratedCount: 0, mode: 'training', history: [], daily: {} },
+  { rating: 1200, ratedCount: 0, mode: 'training', source: 'lichess', cvc: {}, history: [], daily: {} },
   (() => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } })(),
 );
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch { /* storage unavailable */ } };
@@ -92,14 +93,14 @@ function elo(exRating: number, score: number) {
   const k = store.ratedCount < 20 ? 40 : 24;
   return Math.round(k * (score - expected));
 }
-function record(ex: Ex, score: number): number {
+function record(ex: Ex, score: number, unrated = false): number {
   let delta = 0;
-  if (counts()) {
+  if (counts() && !unrated) {
     delta = elo(ex.rating, score);
     store.rating += delta;
     store.ratedCount++;
   }
-  store.history.unshift({ t: Date.now(), type: ex.type, id: ex.id, score, delta, rated: counts() });
+  store.history.unshift({ t: Date.now(), type: ex.type, id: ex.id, score, delta, rated: counts() && !unrated });
   store.history = store.history.slice(0, 200);
   save();
   renderHeader();
@@ -117,16 +118,28 @@ function pick<T extends Ex>(pool: T[]): T {
 
 // ---------- header ----------
 function renderHeader() {
+  if (!HAS_CVC) store.source = 'lichess';
+  $('#source').hidden = !HAS_CVC;
+  document.querySelectorAll<HTMLButtonElement>('#source button').forEach(b => b.classList.toggle('on', b.dataset.src === store.source));
+  document.querySelectorAll<HTMLButtonElement>('#nav button').forEach(b => { b.hidden = !!b.dataset.only && b.dataset.only !== store.source; });
+  const credit = $('#credit');
+  credit.hidden = store.source !== 'cvc';
+  credit.textContent = store.source === 'cvc' ? `Course exercises: ${BOOK.title}. ${BOOK.credit}` : '';
   $('#rating').innerHTML = `<span>${store.rating}</span><small>${store.ratedCount < 20 ? 'provisional' : 'rating'}</small>`;
   document.querySelectorAll<HTMLButtonElement>('#mode button').forEach(b => b.classList.toggle('on', b.dataset.mode === store.mode));
 }
 document.querySelectorAll<HTMLButtonElement>('#mode button').forEach(b =>
   b.addEventListener('click', () => { store.mode = b.dataset.mode as Store['mode']; save(); renderHeader(); go(current); }),
 );
+document.querySelectorAll<HTMLButtonElement>('#source button').forEach(b =>
+  b.addEventListener('click', () => { store.source = b.dataset.src as Store['source']; save(); renderHeader(); go(store.source === 'cvc' ? 'course' : 'follow'); }),
+);
 let current = 'follow';
 const timers: number[] = [];
 document.querySelectorAll<HTMLButtonElement>('#nav button').forEach(b => b.addEventListener('click', () => go(b.dataset.view!)));
 function go(view: string) {
+  if (store.source === 'cvc' && !['course', 'profile'].includes(view)) view = 'course';
+  if (store.source === 'lichess' && view === 'course') view = 'follow';
   current = view;
   retrying = false;
   timers.splice(0).forEach(t => clearInterval(t));
@@ -137,6 +150,7 @@ function go(view: string) {
   else if (view === 'recall') runRecall(pick(DB.recall));
   else if (view === 'cop') runCop(pick(COP));
   else if (view === 'daily') runDaily();
+  else if (view === 'course') runCourse();
   else runProfile();
 }
 
@@ -400,6 +414,160 @@ function runCop(ex: CopEx) {
   }
 }
 
+// ---------- Chess Visualization Course (only in builds that include the book) ----------
+declare const __CVC_PREVIEW__: boolean;
+type CvcEx = { n: number; ch: number; ply: number; eco: string | null; startFen: string; turn: Color; firstMoveNo: number;
+  prompt: string; notes: string; answer: string; line: { san: string[]; uci: string[] }; solution: { san: string[]; uci: string[] } | null; material: boolean };
+const BOOK = book as unknown as { title: string; credit: string; sections: string[]; chapters: { n: number; title: string; section: number; count: number }[]; exercises: CvcEx[] };
+const HAS_CVC = BOOK.exercises.length > 0;
+const cvcRating = (e: CvcEx) => 700 + 90 * e.ply;
+const asEx = (e: CvcEx) => ({ type: 'cvc', id: `cvc1-${e.n}`, rating: cvcRating(e) }) as unknown as Ex;
+const VAL: Record<string, number> = { pawn: 1, knight: 3, bishop: 3, rook: 5, queen: 9, king: 0 };
+const LETTER: Record<string, string> = { queen: 'Q', rook: 'R', bishop: 'B', knight: 'N', pawn: 'P' };
+function material(fen: string) {
+  const pos = posFromFen(fen);
+  const side = { white: { pts: 0, list: {} as Record<string, number> }, black: { pts: 0, list: {} as Record<string, number> } };
+  for (const [, p] of pos.board) {
+    if (p.role === 'king') continue;
+    side[p.color].pts += VAL[p.role];
+    side[p.color].list[p.role] = (side[p.color].list[p.role] ?? 0) + 1;
+  }
+  const describe = (l: Record<string, number>) => ['queen', 'rook', 'bishop', 'knight', 'pawn']
+    .filter(r => l[r]).map(r => `${l[r] > 1 ? l[r] : ''}${LETTER[r]}`).join(' ') || 'no pieces';
+  return { diff: side.white.pts - side.black.pts, white: describe(side.white.list), black: describe(side.black.list) };
+}
+const diffLabel = (d: number) => (d === 0 ? 'Even' : d > 0 ? `White +${d}` : `Black +${-d}`);
+const chapterTitle = (c: number) => BOOK.chapters[c - 1]?.title ?? '';
+
+function runCourse() {
+  showFen('8/8/8/8/8/8/8/8', 'white');
+  const done = (c: number) => BOOK.exercises.filter(e => e.ch === c && store.cvc[e.n] !== undefined).length;
+  const total = (c: number) => BOOK.exercises.filter(e => e.ch === c).length;
+  const next = BOOK.exercises.find(e => store.cvc[e.n] === undefined) ?? BOOK.exercises[0];
+  const doneAll = Object.keys(store.cvc).length;
+  h(`<h2>${esc(BOOK.title)}</h2>
+    <p class="meta">${BOOK.exercises.length} exercises in ${BOOK.chapters.length} chapters · ${doneAll} done</p>
+    <button class="primary" id="cont">${doneAll ? 'Continue' : 'Start'}: exercise ${next.n}</button>
+    <div class="chapters">${BOOK.sections.map((sec, si) => `<h3>Section ${si + 1}. ${esc(sec)}</h3>
+      ${BOOK.chapters.filter(c => c.section === si).map(c => `<button class="chap" data-c="${c.n}"><span>${c.n}. ${esc(c.title)}</span><small>${done(c.n)} / ${total(c.n)}</small></button>`).join('')}`).join('')}</div>
+    <p class="hint">${esc(BOOK.credit)}</p>`);
+  $('#cont').onclick = () => runCvc(next);
+  panel.querySelectorAll<HTMLButtonElement>('.chap').forEach(b => (b.onclick = () => {
+    const c = +b.dataset.c!;
+    runCvc(BOOK.exercises.find(e => e.ch === c && store.cvc[e.n] === undefined) ?? BOOK.exercises.find(e => e.ch === c)!);
+  }));
+}
+
+function runCvc(ex: CvcEx) {
+  const start = posFromFen(ex.startFen);
+  const line = playLine(start, ex.line.uci)!;
+  const endFen = line.fens[line.fens.length - 1];
+  const sol = ex.solution ? playLine(posFromFen(endFen), ex.solution.uci) : null;
+  const head = `<h2>Exercise ${ex.n}</h2>
+    <p class="meta">Chapter ${ex.ch}: ${esc(chapterTitle(ex.ch))} · ${ex.ply} ply${ex.eco ? ' · ' + esc(ex.eco) : ''}${modeTag()}</p>
+    <p class="prompt">${esc(ex.prompt)}</p>`;
+  showFen(ex.startFen, 'white');
+  note.textContent = `${toMove(ex.turn)} · the board won't move`;
+  h(`${head}<button class="primary" id="go">${ex.material ? "I've got it. Ask me" : "I've worked it out. Show the answer"}</button>
+    <button class="ghost" id="back">All chapters</button>`);
+  $('#back').onclick = () => go('course');
+  const t0 = Date.now();
+  $('#go').onclick = () => (ex.material ? askMaterial() : reveal());
+
+  function askMaterial() {
+    const m = material(endFen);
+    // Five choices in order, with the right one at a random place (not always the middle).
+    const shift = Math.floor(Math.random() * 5);
+    const opts = [0, 1, 2, 3, 4].map(k => m.diff - shift + k);
+    const sq = finalQuestions(line, 'At the end, ').filter(q => q.kind === 'square').slice(0, 1);
+    const qs: Q[] = [{ kind: 'choice', prompt: 'What is the material balance at the end? (pawn 1, knight 3, bishop 3, rook 5, queen 9)', options: opts.map(diffLabel), answer: diffLabel(m.diff) }, ...sq];
+    let correct = 0;
+    const ask = (i: number) => {
+      if (i >= qs.length) return finish(correct / qs.length, false, `${correct} / ${qs.length}`);
+      const q = qs[i];
+      const fb = '<div id="fb"></div>';
+      const nextBtn = (ok: boolean) => {
+        if (ok) correct++;
+        $('#fb').innerHTML = ok ? '<span class="ok">Correct</span>' : `<span class="bad">Not quite: the answer is ${esc(q.answer)}</span>`;
+        const b = document.createElement('button'); b.className = 'primary';
+        b.textContent = i + 1 < qs.length ? 'Next question' : 'See results';
+        b.onclick = () => ask(i + 1); $('#fb').appendChild(b);
+      };
+      if (q.kind === 'choice') {
+        h(`${head}<p class="q">${esc(q.prompt)}</p><div class="choices">${q.options.map(o => `<button data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div>${fb}`);
+        blankBoard('white', () => {});
+        panel.querySelectorAll<HTMLButtonElement>('.choices button').forEach(b => (b.onclick = () => {
+          panel.querySelectorAll<HTMLButtonElement>('.choices button').forEach(x => { x.disabled = true; if (x.dataset.o === q.answer) x.classList.add('right'); });
+          if (b.dataset.o !== q.answer) b.classList.add('wrong');
+          nextBtn(b.dataset.o === q.answer);
+        }));
+      } else {
+        h(`${head}<p class="q">${esc(q.prompt)}</p><p class="instr">Click the square on the board.</p>${fb}`);
+        note.textContent = 'Answer board: click a square';
+        let answered = false;
+        blankBoard('white', k => {
+          if (answered) return; answered = true; onSquare = null;
+          const ok = k === q.answer;
+          cg.setAutoShapes(ok ? [circle(k, 'green')] : [circle(k, 'red'), circle(q.answer as Key, 'green')]);
+          nextBtn(ok);
+        });
+      }
+    };
+    ask(0);
+  }
+
+  function reveal() {
+    h(`${head}<p class="q">Answer</p><p class="instr">${esc(ex.answer)}</p>
+      <p class="instr">Did you get it?</p>
+      <div class="choices"><button id="yes">I got it</button><button id="no">I missed it</button></div>`);
+    $('#yes').onclick = () => finish(1, true, 'Got it');
+    $('#no').onclick = () => finish(0, true, 'Missed it');
+  }
+
+  function finish(score: number, selfGraded: boolean, big: string) {
+    const secs = Math.round((Date.now() - t0) / 1000);
+    const delta = record(asEx(ex), score, selfGraded);
+    if (!retrying) store.cvc[ex.n] = score; save();
+    const m = material(endFen);
+    const lines: [string, Line][] = [['the moves', line]];
+    if (sol) lines.push(['the answer key\'s moves', { san: sol.san, uci: sol.uci, fens: sol.fens }]);
+    const idx = BOOK.exercises.indexOf(ex);
+    const nextEx = BOOK.exercises[idx + 1] ?? BOOK.exercises[0];
+    h(`<h2>Exercise ${ex.n}</h2>
+      <div class="result"><div class="big">${esc(big)}</div>
+      <div>${selfGraded ? 'Self-checked: unrated' : ratingLine(delta, 'Training: switch to Rated to count it')}</div><div class="meta">${secs} s</div></div>
+      ${ex.material ? `<p class="instr"><b>Material at the end:</b> White ${esc(m.white)} · Black ${esc(m.black)} (${esc(diffLabel(m.diff))}).</p>` : ''}
+      <p class="instr"><b>From the answer key:</b> ${esc(ex.answer)}</p>
+      ${ex.notes ? `<details><summary>Notes from the book</summary><p class="hint">${esc(ex.notes)}</p></details>` : ''}
+      <div class="replay">${lines.map(([n], j) => `<button data-l="${j}">Replay ${n}</button>`).join('')}</div>
+      <div class="stepper"><button id="prev">◀</button><span id="mv"></span><button id="nxt">▶</button></div>
+      <button class="primary" id="again">Next: exercise ${nextEx.n}</button>${retryBtn}
+      <button class="ghost" id="back">All chapters</button>`);
+    let L = line; let base = ex.startFen; let ply = -1; let offset = 0;
+    const show = () => {
+      const mv = document.getElementById('mv'); if (!mv) return;
+      note.textContent = L === line ? 'Replay: the moves' : "Replay: the answer key's moves";
+      if (ply < 0) { showFen(base, 'white'); mv.textContent = 'Start'; return; }
+      const u = L.uci[ply];
+      showFen(L.fens[ply], 'white', [u.slice(0, 2) as Key, u.slice(2, 4) as Key]);
+      mv.textContent = formatLine([L.san[ply]], ex.turn, ply + offset).replace(/^(\d+)/, n => String(+n + ex.firstMoveNo - 1));
+    };
+    const play = (j: number) => {
+      timers.splice(0).forEach(t => clearInterval(t));
+      L = lines[j][1]; base = j === 0 ? ex.startFen : endFen; offset = j === 0 ? 0 : line.san.length; ply = -1; show();
+      const iv = window.setInterval(() => { if (ply >= L.san.length - 1) return clearInterval(iv); ply++; show(); }, 900);
+      timers.push(iv);
+    };
+    panel.querySelectorAll<HTMLButtonElement>('.replay button').forEach(b => (b.onclick = () => play(+b.dataset.l!)));
+    $('#prev').onclick = () => { ply = Math.max(-1, ply - 1); show(); };
+    $('#nxt').onclick = () => { ply = Math.min(L.san.length - 1, ply + 1); show(); };
+    $('#again').onclick = () => { retrying = false; runCvc(nextEx); };
+    $('#retry').onclick = () => retry(() => runCvc(ex));
+    $('#back').onclick = () => go('course');
+    play(0);
+  }
+}
+
 // ---------- daily challenge (Lichess daily puzzle) ----------
 async function runDaily() {
   const today = new Date().toLocaleDateString('en-CA');
@@ -456,7 +624,7 @@ function runProfile() {
     <table><tr><th>Follow the moves</th><td>${by('follow')}</td></tr>
     <tr><th>Branches</th><td>${by('branch')}</td></tr>
     <tr><th>Rebuild the position</th><td>${by('recall')}</td></tr>
-    <tr><th>Calculate or play?</th><td>${by('cop')}</td></tr></table>
+    <tr><th>Calculate or play?</th><td>${by('cop')}</td></tr>${HAS_CVC ? `<tr><th>CVC Book 1</th><td>${by('cvc')}</td></tr>` : ''}</table>
     <h3>Recent rated results</h3>
     ${rated.length ? `<table>${rated.slice(0, 10).map(r => `<tr><td>${new Date(r.t).toLocaleDateString()}</td><td>${r.type}</td><td>${Math.round(r.score * 100)}%</td><td>${r.delta >= 0 ? '+' : ''}${r.delta}</td></tr>`).join('')}</table>` : '<p class="meta">Switch to Rated mode to start a rating.</p>'}
     <p class="meta">Progress is saved in this browser only (prototype).</p>
@@ -470,5 +638,6 @@ function runProfile() {
 
 // Silence unused-import warnings for types used only in JSON casts.
 void posFromFen;
+if (__CVC_PREVIEW__) $('#preview').hidden = false;
 renderHeader();
-go('follow');
+go(store.source === 'cvc' ? 'course' : 'follow');

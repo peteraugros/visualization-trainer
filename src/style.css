@@ -69,3 +69,12 @@ th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line
 footer { text-align: center; color: var(--muted); font-size: 13px; padding: 20px; }
 
 .choices.big2 button { flex: 1; font-size: 18px; font-weight: 600; padding: 14px; }
+
+#preview { background: #8a1c1c; color: #fff; text-align: center; font-weight: 600; padding: 6px; font-size: 14px; }
+.prompt { font-size: 17px; line-height: 1.55; background: var(--bg); border-radius: 10px; padding: 12px 14px; margin: 10px 0; }
+.chapters h3 { font-size: 14px; color: var(--muted); margin: 16px 0 6px; }
+.chap { display: flex; justify-content: space-between; gap: 10px; width: 100%; text-align: left; font: inherit; font-size: 15px; background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 4px 0; cursor: pointer; }
+.chap:hover { border-color: var(--accent); }
+.chap small { color: var(--muted); white-space: nowrap; }
+details { margin: 8px 0; } summary { cursor: pointer; color: var(--accent); }
+#credit { margin: 0 0 6px; }
