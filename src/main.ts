@@ -20,7 +20,7 @@ type FollowEx = Base & { type: 'follow'; line: Line; questions: Q[]; daily?: str
 type BranchEx = Base & { type: 'branch'; main: Line; side: Line; branchPly: number; questions: Q[] };
 type RecallEx = Base & { type: 'recall' };
 // moves: [uci, san, centipawns for the side to move, win-chance loss vs best]
-type CopEx = Base & { type: 'cop'; label: 'calculate' | 'play'; checks: number; captures: number; moves: [string, string, number, number][] };
+type CopEx = Base & { type: 'cop'; label: 'calculate' | 'play'; kind?: 'attack' | 'defend' | 'quiet'; checks: number; captures: number; moves: [string, string, number, number][] };
 type Ex = FollowEx | BranchEx | RecallEx | CopEx;
 const COP = copData as unknown as CopEx[];
 
@@ -354,14 +354,17 @@ function runCop(ex: CopEx) {
     cg.setAutoShapes(arrows);
     const good = ex.moves.filter(m => m[3] <= 4);
     let story: string;
-    if (ex.label === 'calculate') {
+    if (ex.kind === 'defend') {
+      const second = ex.moves[1];
+      story = `<b>Critical moment, on defence.</b> Only ${esc(best[1])} holds (${pawns(best[2])}). Everything else falls apart: the next best, ${esc(second[1])}, ${gives(second[2])}. Positions like this are where games are lost without noticing.`;
+    } else if (ex.label === 'calculate') {
       const second = ex.moves[1];
       story = `<b>Critical moment.</b> ${esc(best[1])} is the move (${best[2] >= 9000 ? pawns(best[2]) : pawns(best[2]) + ' for you'}). The next best, ${esc(second[1])}, ${second[2] <= -9000 ? gives(second[2]) : 'only ' + gives(second[2])}.`;
     } else {
       story = `<b>Quiet position.</b> ${good.length} moves are within a few tenths of a pawn of the best: ${good.slice(0, 6).map(m => esc(m[1])).join(', ')}${good.length > 6 ? '…' : ''}. A normal move and a safety check were enough; long calculation here mostly burns clock time.`;
     }
     const yours = mine
-      ? (okMove ? `Your ${esc(mine[1])} is ${mine[0] === best[0] ? 'the best move' : 'a good move'} (${pawns(mine[2])}).`
+      ? (okMove ? `Your ${esc(mine[1])} is ${mine[0] === best[0] ? (ex.kind === 'defend' ? 'the only move, well found' : 'the best move') : 'a good move'} (${pawns(mine[2])}).`
                 : `Your ${esc(mine[1])} ${gives(mine[2])}${ex.label === 'play' ? ': even in a quiet position, the safety check matters.' : '.'}`)
       : 'That move wasn\'t in the engine\'s list.';
     h(`<h2>Calculate or play?</h2>
