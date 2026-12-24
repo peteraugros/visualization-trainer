@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { Chess } from 'chessops/chess';
 import { parseFen, makeFen } from 'chessops/fen';
 import { parseUci, makeUci } from 'chessops/util';
-import { legalMoves, playLine, matePV, finalQuestions, moveLabel } from '../src/chesslogic.ts';
+import { legalMoves, playLine, matePV, finalQuestions, moveLabel } from './lib/chesslogic-ops.ts';
 
 const [, , csvPath, outPath] = process.argv;
 const rows = readFileSync(csvPath, 'utf8').trim().split('\n').slice(1);

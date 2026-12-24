@@ -1,22 +1,10 @@
-import { Chessground } from 'chessground';
-import type { Api } from 'chessground/api';
-import type { Key, Piece, Role, Color } from 'chessground/types';
-import { read as readFen } from 'chessground/fen';
-import type { DrawShape } from 'chessground/draw';
-import 'chessground/assets/chessground.base.css';
-import 'chessground/assets/chessground.brown.css';
-import 'chessground/assets/chessground.cburnett.css';
+import { createBoard, readFen, pieceSvg, type Key, type Piece, type Role, type Color, type DrawShape } from './board';
 import './style.css';
 import data from './exercises.json';
 import copData from './cop.json';
 import book from '@cvc-book';
-import { chessgroundDests } from 'chessops/compat';
 import { formatLine, finalQuestions, playLine, posFromFen, type Q, type Line } from './chesslogic';
-import { parsePgn, startingPosition } from 'chessops/pgn';
-import { parseSan, makeSan } from 'chessops/san';
-import { parseUci } from 'chessops/util';
 import { analyse, warmEngine, winPct } from './engine';
-import { makeFen } from 'chessops/fen';
 
 type Base = { id: string; gameUrl: string; lichessRating: number; startFen: string; turn: Color; pieces: number; rating: number };
 type FollowEx = Base & { type: 'follow'; line: Line; questions: Q[]; daily?: string };
@@ -53,18 +41,8 @@ const $ = (s: string) => document.querySelector(s) as HTMLElement;
 const panel = $('#panel');
 const note = $('#boardnote');
 let onSquare: ((k: Key) => void) | null = null;
-const cg: Api = Chessground($('#board'), {
-  fen: '8/8/8/8/8/8/8/8',
-  // Never viewOnly: chessground only binds mouse events if the board starts interactive. Clicks are ignored unless onSquare is set.
-  coordinates: true,
-  animation: { enabled: true, duration: 250 },
-  movable: { free: false, color: undefined },
-  draggable: { enabled: false },
-  selectable: { enabled: false },
-  drawable: { enabled: false, visible: true },
-  highlight: { lastMove: true, check: true },
-  events: { select: k => onSquare?.(k) },
-});
+// Clicks are ignored unless onSquare is set.
+const cg = createBoard($('#board'), { onSelect: k => onSquare?.(k) });
 
 function showFen(fen: string, orientation: Color, lastMove?: [Key, Key]) {
   onSquare = null;
@@ -76,7 +54,7 @@ function blankBoard(orientation: Color, click: (k: Key) => void) {
   cg.set({ fen: '8/8/8/8/8/8/8/8', orientation, lastMove: undefined, check: false });
   cg.setAutoShapes([]);
 }
-const circle = (k: Key, brush: string): DrawShape => ({ orig: k, brush });
+const circle = (k: Key, brush: DrawShape['brush']): DrawShape => ({ orig: k, brush });
 
 // ---------- helpers ----------
 const h = (html: string) => { panel.innerHTML = html; };
@@ -319,7 +297,7 @@ function runRecall(ex: RecallEx) {
 
   function build() {
     let sel: Piece | 'erase' = { role: 'king', color: 'white' };
-    const pal = (c: Color) => ROLES.map(r => `<button class="pc" data-c="${c}" data-r="${r}"><span class="cg-wrap"><piece class="${c} ${r}"></piece></span></button>`).join('');
+    const pal = (c: Color) => ROLES.map(r => `<button class="pc" data-c="${c}" data-r="${r}">${pieceSvg({ color: c, role: r })}</button>`).join('');
     h(`<h2>Rebuild the position</h2>
       <p class="instr">Pick a piece, then click squares to place it. Click a square again to remove it.</p>
       <div class="palette">${pal('white')}</div><div class="palette">${pal('black')}<button class="pc erase" data-e="1">✕</button></div>
@@ -398,7 +376,7 @@ function runCop(ex: CopEx) {
     note.textContent = 'Your move: drag or click a piece';
     const pos = posFromFen(ex.startFen);
     cg.set({
-      movable: { free: false, color: ex.turn, dests: chessgroundDests(pos), showDests: true,
+      movable: { free: false, color: ex.turn, dests: pos.dests(), showDests: true,
         events: { after: (orig: Key, dest: Key) => moved(orig, dest, okChoice) } },
       draggable: { enabled: true }, selectable: { enabled: true }, turnColor: ex.turn,
     });
@@ -483,7 +461,7 @@ function runCop(ex: CopEx) {
       }
       let tries = 0;
       const enable = () => {
-        cg.set({ fen, turnColor: ex.turn, movable: { color: ex.turn, dests: chessgroundDests(posFromFen(fen)), showDests: true,
+        cg.set({ fen, turnColor: ex.turn, movable: { color: ex.turn, dests: posFromFen(fen).dests(), showDests: true,
           events: { after: (o: Key, d: Key) => void onMove(o, d) } }, draggable: { enabled: true }, selectable: { enabled: true } });
         note.textContent = 'Your move';
       };
@@ -594,27 +572,25 @@ function runCop(ex: CopEx) {
 type CopSummary = { okChoice: boolean; okMove: boolean; mine: CopEx['moves'][number] | undefined; best: CopEx['moves'][number]; orig: Key; dest: Key };
 function uciFrom(fen: string, orig: Key, dest: Key) {
   const pos = posFromFen(fen);
-  const sq = 'abcdefgh'.indexOf(orig[0]) + 8 * (+orig[1] - 1);
-  const promo = pos.board.get(sq)?.role === 'pawn' && (dest[1] === '8' || dest[1] === '1') ? 'q' : '';
+  const promo = pos.get(orig)?.role === 'pawn' && (dest[1] === '8' || dest[1] === '1') ? 'q' : '';
   return orig + dest + promo;
 }
 function playUci(fen: string, uci: string) {
-  const pos = posFromFen(fen); const m = parseUci(uci)!;
-  const san = makeSan(pos, m); pos.play(m);
-  return { fen: makeFen(pos.toSetup()), san, check: pos.isCheck(), mate: pos.isCheckmate() };
+  const pos = posFromFen(fen);
+  const { san } = pos.play(uci);
+  return { fen: pos.fen(), san, check: pos.isCheck(), mate: pos.isCheckmate() };
 }
-function sanOf(fen: string, uci: string) { try { return makeSan(posFromFen(fen), parseUci(uci)!); } catch { return uci; } }
+function sanOf(fen: string, uci: string) { return posFromFen(fen).san(uci) ?? uci; }
 function forcingMove(fen: string, uci: string) {
-  const pos = posFromFen(fen); const m = parseUci(uci); if (!m || !('from' in m)) return false;
-  const capture = pos.board.get(m.to) !== undefined || (pos.board.get(m.from)?.role === 'pawn' && (m.from & 7) !== (m.to & 7));
-  const promo = !!m.promotion;
-  pos.play(m);
-  return capture || promo || pos.isCheck();
+  const pos = posFromFen(fen);
+  if (!pos.isLegal(uci)) return false;
+  const m = pos.play(uci);
+  return m.captured || m.promotion || pos.isCheck();
 }
 function materialFor(fen: string, color: Color) {
   const V: Record<string, number> = { pawn: 1, knight: 3, bishop: 3, rook: 5, queen: 9, king: 0 };
   let me = 0, them = 0;
-  for (const [, p] of posFromFen(fen).board) { if (p.color === color) me += V[p.role]; else them += V[p.role]; }
+  for (const [, p] of posFromFen(fen).pieces()) { if (p.color === color) me += V[p.role]; else them += V[p.role]; }
   return me - them;
 }
 
@@ -631,7 +607,7 @@ const LETTER: Record<string, string> = { queen: 'Q', rook: 'R', bishop: 'B', kni
 function material(fen: string) {
   const pos = posFromFen(fen);
   const side = { white: { pts: 0, list: {} as Record<string, number> }, black: { pts: 0, list: {} as Record<string, number> } };
-  for (const [, p] of pos.board) {
+  for (const [, p] of pos.pieces()) {
     if (p.role === 'king') continue;
     side[p.color].pts += VAL[p.role];
     side[p.color].list[p.role] = (side[p.color].list[p.role] ?? 0) + 1;
@@ -780,19 +756,15 @@ async function runDaily() {
   try {
     const r = await fetch('https://lichess.org/api/puzzle/daily', { headers: { Accept: 'application/json' } });
     const j = await r.json();
-    const game = parsePgn(j.game.pgn)[0];
-    const pos = startingPosition(game.headers).unwrap();
-    let ply = 0;
-    for (const node of game.moves.mainline()) {
-      if (ply > j.puzzle.initialPly) break;
-      const m = parseSan(pos, node.san); if (!m) throw new Error('bad pgn');
-      pos.play(m); ply++;
-    }
-    const startFen = makeFen(pos.toSetup());
+    // The game's moves as plain SAN; the puzzle starts after move initialPly (counted from 0).
+    const sans = String(j.game.pgn).replace(/\{[^}]*\}/g, ' ').split(/\s+/).filter(t => t && !/^\d+\.+$/.test(t) && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(t));
+    const pos = posFromFen('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
+    for (const san of sans.slice(0, j.puzzle.initialPly + 1)) if (!pos.playSan(san)) throw new Error('bad pgn');
+    const startFen = pos.fen();
     const line = playLine(pos, j.puzzle.solution);
     if (!line) throw new Error('bad solution');
     ex = { type: 'follow', id: `daily-${j.puzzle.id}`, gameUrl: `https://lichess.org/training/${j.puzzle.id}`,
-      lichessRating: j.puzzle.rating, startFen, turn: pos.turn, pieces: pos.board.occupied.size(),
+      lichessRating: j.puzzle.rating, startFen, turn: pos.turn, pieces: pos.pieces().length,
       rating: Math.round(600 + 140 * line.san.length + 0.25 * (j.puzzle.rating - 1500)),
       line, questions: finalQuestions(line, 'At the end, ').slice(0, 3), daily: today };
   } catch {

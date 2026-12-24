@@ -1,9 +1,7 @@
-// Chess logic shared by the exercise builder (Node) and the app (browser). Rules come from chessops (Lichess).
-import { Chess, Position } from 'chessops/chess';
-import { parseFen, makeFen } from 'chessops/fen';
-import { parseUci, makeSquare, makeUci } from 'chessops/util';
-import { makeSan } from 'chessops/san';
-import type { Move, NormalMove, Role, Color } from 'chessops/types';
+// Chess rules for the app, on chess.js (BSD-2-Clause). The build scripts use
+// scripts/lib/chesslogic-ops.ts instead; the two must agree on SAN and FEN.
+import { Chess, type Square } from 'chess.js';
+import type { Color, Role, Key, Piece } from './board';
 
 export type Q =
   | { kind: 'square'; prompt: string; answer: string }
@@ -11,9 +9,59 @@ export type Q =
 
 export type Line = { san: string[]; uci: string[]; fens: string[] };
 
-export function posFromFen(fen: string): Position {
-  return Chess.fromSetup(parseFen(fen).unwrap()).unwrap();
+const ROLE: Record<string, Role> = { p: 'pawn', n: 'knight', b: 'bishop', r: 'rook', q: 'queen', k: 'king' };
+
+/** A position: a thin wrapper so the app reads like it did with chessops. */
+export class Pos {
+  c: Chess;
+  constructor(fen: string) { this.c = new Chess(fen, { skipValidation: true }); }
+  get turn(): Color { return this.c.turn() === 'w' ? 'white' : 'black'; }
+  fen() { return this.c.fen(); }
+  clone() { return new Pos(this.c.fen()); }
+  isCheck() { return this.c.isCheck(); }
+  isCheckmate() { return this.c.isCheckmate(); }
+  isEnd() { return this.c.isGameOver(); }
+  /** Every piece with its square. */
+  pieces(): [Key, Piece][] {
+    const out: [Key, Piece][] = [];
+    for (const row of this.c.board()) for (const s of row) if (s) out.push([s.square, { role: ROLE[s.type], color: s.color === 'w' ? 'white' : 'black' }]);
+    return out;
+  }
+  get(k: Key): Piece | undefined {
+    const s = this.c.get(k as Square);
+    return s ? { role: ROLE[s.type], color: s.color === 'w' ? 'white' : 'black' } : undefined;
+  }
+  /** Legal destinations for each piece of the side to move. */
+  dests(): Map<Key, Key[]> {
+    const m = new Map<Key, Key[]>();
+    for (const mv of this.c.moves({ verbose: true })) {
+      const l = m.get(mv.from) ?? [];
+      if (!l.includes(mv.to)) l.push(mv.to);
+      m.set(mv.from, l);
+    }
+    return m;
+  }
+  /** Is this UCI move legal here? */
+  isLegal(uci: string) {
+    return this.c.moves({ verbose: true }).some(m => m.from === uci.slice(0, 2) && m.to === uci.slice(2, 4) && (m.promotion ?? '') === (uci[4] ?? ''));
+  }
+  /** SAN of a UCI move without playing it, or null if illegal. */
+  san(uci: string): string | null {
+    const c = new Chess(this.c.fen(), { skipValidation: true });
+    try { return c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] }).san; } catch { return null; }
+  }
+  /** Play a UCI move. Throws if illegal. */
+  play(uci: string) {
+    const m = this.c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+    return { san: m.san, captured: !!m.captured, promotion: !!m.promotion };
+  }
+  /** Play a SAN move; returns its UCI, or null if it isn't legal. */
+  playSan(san: string): string | null {
+    try { const m = this.c.move(san); return m.from + m.to + (m.promotion ?? ''); } catch { return null; }
+  }
 }
+
+export function posFromFen(fen: string): Pos { return new Pos(fen); }
 
 export function moveLabel(i: number, startTurn: Color, san: string) {
   const off = startTurn === 'black' ? 1 : 0;
@@ -34,94 +82,37 @@ export function formatLine(san: string[], startTurn: Color, from = 0): string {
     .join(' ');
 }
 
-export function legalMoves(pos: Position): Move[] {
-  const out: Move[] = [];
-  for (const [from, dests] of pos.allDests()) {
-    for (const to of dests) {
-      const p = pos.board.get(from)!;
-      const rank = to >> 3;
-      if (p.role === 'pawn' && (rank === 0 || rank === 7)) {
-        for (const promotion of ['queen', 'knight', 'rook', 'bishop'] as Role[]) out.push({ from, to, promotion });
-      } else out.push({ from, to });
-    }
-  }
-  return out;
-}
-
-export function playLine(start: Position, ucis: string[]): Line | null {
+export function playLine(start: Pos, ucis: string[]): Line | null {
   const pos = start.clone();
   const line: Line = { san: [], uci: [], fens: [] };
   for (const u of ucis) {
-    const m = parseUci(u);
-    if (!m || !pos.isLegal(m)) return null;
-    line.san.push(makeSan(pos, m));
+    if (!pos.isLegal(u)) return null;
+    line.san.push(pos.play(u).san);
     line.uci.push(u);
-    pos.play(m);
-    line.fens.push(makeFen(pos.toSetup()));
+    line.fens.push(pos.fen());
   }
   return line;
 }
 
-// Can the side to move force mate within n of its own moves? Returns the mating move.
-let nodes = 0;
-export function mateIn(pos: Position, n: number): Move | null {
-  if (n <= 0) return null;
-  for (const m of legalMoves(pos)) {
-    if (++nodes > 400000) return null;
-    const p2 = pos.clone(); p2.play(m);
-    if (p2.isCheckmate()) return m;
-    if (n === 1 || p2.isEnd()) continue;
-    let all = true;
-    for (const d of legalMoves(p2)) {
-      const p3 = p2.clone(); p3.play(d);
-      if (!mateIn(p3, n - 1)) { all = false; break; }
-    }
-    if (all) return m;
-  }
-  return null;
-}
-export function mateDist(pos: Position, max: number): number {
-  for (let k = 1; k <= max; k++) { nodes = 0; if (mateIn(pos, k)) return k; }
-  return 0;
-}
-// Forced-mate line: attacker plays the shortest mate, defender resists longest.
-export function matePV(pos: Position, max: number): string[] | null {
-  const k = mateDist(pos, max); if (!k) return null;
-  const p = pos.clone(); const pv: string[] = [];
-  for (let left = k; left >= 1; left--) {
-    nodes = 0; const m = mateIn(p, left); if (!m) return null;
-    pv.push(makeUci(m)); p.play(m);
-    if (p.isCheckmate()) return pv;
-    let best: Move | null = null; let bestD = -1;
-    for (const d of legalMoves(p)) {
-      const p3 = p.clone(); p3.play(d);
-      const dd = mateDist(p3, left - 1);
-      if (dd > bestD) { bestD = dd; best = d; }
-    }
-    if (!best) return null;
-    pv.push(makeUci(best)); p.play(best);
-  }
-  return p.isCheckmate() ? pv : null;
-}
-
-// Questions about the final position of a line.
+// Questions about the final position of a line (used for the daily puzzle; the
+// bundled exercises were built by scripts/build-exercises.ts the same way).
 export function finalQuestions(line: Line, label: string): Q[] {
   const qs: Q[] = [];
   const end = posFromFen(line.fens[line.fens.length - 1]);
-  const moved = new Set<number>();
-  for (const u of line.uci) { const m = parseUci(u) as NormalMove; moved.add(m.to); }
-  const candidates: { color: Color; role: Role; sq: number }[] = [];
+  const all = end.pieces();
+  const moved = new Set(line.uci.map(u => u.slice(2, 4)));
+  const candidates: { color: Color; role: Role; sq: Key }[] = [];
   for (const sq of moved) {
-    const p = end.board.get(sq); if (!p) continue;
-    if ([...end.board.pieces(p.color, p.role)].length === 1) candidates.push({ color: p.color, role: p.role, sq });
+    const p = end.get(sq); if (!p) continue;
+    if (all.filter(([, q]) => q.color === p.color && q.role === p.role).length === 1) candidates.push({ color: p.color, role: p.role, sq });
   }
   candidates.sort((a, b) => (a.color === end.turn ? -1 : 1) - (b.color === end.turn ? -1 : 1));
   for (const c of candidates.slice(0, 2)) {
-    qs.push({ kind: 'square', prompt: `${label}where is the ${c.color} ${c.role}?`, answer: makeSquare(c.sq) });
+    qs.push({ kind: 'square', prompt: `${label}where is the ${c.color} ${c.role}?`, answer: c.sq });
   }
-  const k = end.board.kingOf(end.turn);
-  if (k !== undefined && !moved.has(k) && !qs.some(q => q.kind === 'square' && q.answer === makeSquare(k))) {
-    qs.push({ kind: 'square', prompt: `${label}where is the ${end.turn} king?`, answer: makeSquare(k) });
+  const king = all.find(([, p]) => p.role === 'king' && p.color === end.turn)?.[0];
+  if (king !== undefined && !moved.has(king) && !qs.some(q => q.kind === 'square' && q.answer === king)) {
+    qs.push({ kind: 'square', prompt: `${label}where is the ${end.turn} king?`, answer: king });
   }
   const status = end.isCheckmate() ? 'Checkmate' : end.isCheck() ? 'Check' : 'Neither';
   qs.push({ kind: 'choice', prompt: `${label}is the final position check, checkmate or neither?`, options: ['Check', 'Checkmate', 'Neither'], answer: status });

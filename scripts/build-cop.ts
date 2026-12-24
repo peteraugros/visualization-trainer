@@ -11,7 +11,7 @@ import { Chess } from 'chessops/chess';
 import { parseFen, makeFen } from 'chessops/fen';
 import { parseUci } from 'chessops/util';
 import { makeSan } from 'chessops/san';
-import { legalMoves } from '../src/chesslogic.ts';
+import { legalMoves } from './lib/chesslogic-ops.ts';
 import { makeUci } from 'chessops/util';
 
 const [, , csvPath, outPath, sfPath = 'stockfish'] = process.argv;
