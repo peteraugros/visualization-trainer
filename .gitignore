@@ -1,2 +1,5 @@
 node_modules
 dist
+
+# Licensed book content (Chess Visualization Course). Permission starts 2027-01-04; keep out of git until then.
+content-private/
