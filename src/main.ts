@@ -1,0 +1,366 @@
+import { Chessground } from 'chessground';
+import type { Api } from 'chessground/api';
+import type { Key, Piece, Role, Color } from 'chessground/types';
+import { read as readFen } from 'chessground/fen';
+import type { DrawShape } from 'chessground/draw';
+import 'chessground/assets/chessground.base.css';
+import 'chessground/assets/chessground.brown.css';
+import 'chessground/assets/chessground.cburnett.css';
+import './style.css';
+import data from './exercises.json';
+import { formatLine, finalQuestions, playLine, posFromFen, type Q, type Line } from './chesslogic';
+import { parsePgn, startingPosition } from 'chessops/pgn';
+import { parseSan } from 'chessops/san';
+import { makeFen } from 'chessops/fen';
+
+type Base = { id: string; gameUrl: string; lichessRating: number; startFen: string; turn: Color; pieces: number; rating: number };
+type FollowEx = Base & { type: 'follow'; line: Line; questions: Q[]; daily?: string };
+type BranchEx = Base & { type: 'branch'; main: Line; side: Line; branchPly: number; questions: Q[] };
+type RecallEx = Base & { type: 'recall' };
+type Ex = FollowEx | BranchEx | RecallEx;
+
+const DB = data as unknown as { follow: FollowEx[]; branch: BranchEx[]; recall: RecallEx[] };
+
+// ---------- saved progress ----------
+type Result = { t: number; type: string; id: string; score: number; delta: number; rated: boolean };
+type Store = { rating: number; ratedCount: number; mode: 'training' | 'rated'; history: Result[]; daily: Record<string, { score: number; total: number; secs: number }> };
+const KEY = 'vt-progress-v1';
+const store: Store = Object.assign(
+  { rating: 1200, ratedCount: 0, mode: 'training', history: [], daily: {} },
+  (() => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } })(),
+);
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch { /* storage unavailable */ } };
+
+// ---------- board ----------
+const $ = (s: string) => document.querySelector(s) as HTMLElement;
+const panel = $('#panel');
+const note = $('#boardnote');
+let onSquare: ((k: Key) => void) | null = null;
+const cg: Api = Chessground($('#board'), {
+  fen: '8/8/8/8/8/8/8/8',
+  // Never viewOnly: chessground only binds mouse events if the board starts interactive. Clicks are ignored unless onSquare is set.
+  coordinates: true,
+  animation: { enabled: true, duration: 250 },
+  movable: { free: false, color: undefined },
+  draggable: { enabled: false },
+  selectable: { enabled: false },
+  drawable: { enabled: false, visible: true },
+  highlight: { lastMove: true, check: true },
+  events: { select: k => onSquare?.(k) },
+});
+
+function showFen(fen: string, orientation: Color, lastMove?: [Key, Key]) {
+  onSquare = null;
+  cg.set({ fen, orientation, lastMove, check: false });
+  cg.setAutoShapes([]);
+}
+function blankBoard(orientation: Color, click: (k: Key) => void) {
+  onSquare = click;
+  cg.set({ fen: '8/8/8/8/8/8/8/8', orientation, lastMove: undefined, check: false });
+  cg.setAutoShapes([]);
+}
+const circle = (k: Key, brush: string): DrawShape => ({ orig: k, brush });
+
+// ---------- helpers ----------
+const h = (html: string) => { panel.innerHTML = html; };
+const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+const toMove = (c: Color) => (c === 'white' ? 'White' : 'Black') + ' to move';
+const isRated = () => store.mode === 'rated';
+
+function elo(exRating: number, score: number) {
+  const expected = 1 / (1 + Math.pow(10, (exRating - store.rating) / 400));
+  const k = store.ratedCount < 20 ? 40 : 24;
+  return Math.round(k * (score - expected));
+}
+function record(ex: Ex, score: number): number {
+  let delta = 0;
+  if (isRated()) {
+    delta = elo(ex.rating, score);
+    store.rating += delta;
+    store.ratedCount++;
+  }
+  store.history.unshift({ t: Date.now(), type: ex.type, id: ex.id, score, delta, rated: isRated() });
+  store.history = store.history.slice(0, 200);
+  save();
+  renderHeader();
+  return delta;
+}
+function pick<T extends Ex>(pool: T[]): T {
+  const recent = new Set(store.history.slice(0, 60).map(r => r.id));
+  let cands = pool.filter(e => !recent.has(e.id));
+  if (!cands.length) cands = pool;
+  if (isRated()) {
+    cands = [...cands].sort((a, b) => Math.abs(a.rating - store.rating) - Math.abs(b.rating - store.rating)).slice(0, 12);
+  }
+  return cands[Math.floor(Math.random() * cands.length)];
+}
+
+// ---------- header ----------
+function renderHeader() {
+  $('#rating').innerHTML = `<span>${store.rating}</span><small>${store.ratedCount < 20 ? 'provisional' : 'rating'}</small>`;
+  document.querySelectorAll<HTMLButtonElement>('#mode button').forEach(b => b.classList.toggle('on', b.dataset.mode === store.mode));
+}
+document.querySelectorAll<HTMLButtonElement>('#mode button').forEach(b =>
+  b.addEventListener('click', () => { store.mode = b.dataset.mode as Store['mode']; save(); renderHeader(); go(current); }),
+);
+let current = 'follow';
+const timers: number[] = [];
+document.querySelectorAll<HTMLButtonElement>('#nav button').forEach(b => b.addEventListener('click', () => go(b.dataset.view!)));
+function go(view: string) {
+  current = view;
+  timers.splice(0).forEach(t => clearInterval(t));
+  document.querySelectorAll<HTMLButtonElement>('#nav button').forEach(b => b.classList.toggle('on', b.dataset.view === view));
+  note.textContent = '';
+  if (view === 'follow') runLines(pick(DB.follow));
+  else if (view === 'branch') runLines(pick(DB.branch));
+  else if (view === 'recall') runRecall(pick(DB.recall));
+  else if (view === 'daily') runDaily();
+  else runProfile();
+}
+
+// ---------- follow the moves & branches ----------
+function linesHtml(ex: FollowEx | BranchEx) {
+  if (ex.type === 'follow') return `<div class="moves">${esc(formatLine(ex.line.san, ex.turn))}</div>`;
+  return `<div class="moves"><span class="lbl">Main line</span>${esc(formatLine(ex.main.san, ex.turn))}</div>
+    <div class="moves side"><span class="lbl">Side line · instead of ${esc(formatLine(ex.main.san.slice(ex.branchPly, ex.branchPly + 1), ex.turn, ex.branchPly))}</span>${esc(formatLine(ex.side.san.slice(ex.branchPly), ex.turn, ex.branchPly))}</div>
+    <p class="hint">The side line starts from the same position, after ${esc(formatLine(ex.main.san.slice(0, 1), ex.turn))}. Keep both lines separate in your head.</p>`;
+}
+
+function runLines(ex: FollowEx | BranchEx, onDone?: (score: number, total: number, secs: number) => void) {
+  const title = ex.daily ? `Daily challenge · ${ex.daily}` : ex.type === 'follow' ? 'Follow the moves' : 'Branches';
+  showFen(ex.startFen, ex.turn);
+  note.textContent = `${toMove(ex.turn)} · starting position`;
+  const t0 = Date.now();
+  h(`<h2>${title}</h2>
+    <p class="meta">Exercise rating ${ex.rating}${isRated() ? '' : ' · training mode'} · ${toMove(ex.turn)}</p>
+    <p class="instr">Study the position. Read the moves below and play them out <b>in your head</b>. The board won't move.</p>
+    ${linesHtml(ex)}
+    <button class="primary" id="go">I've got it. Ask me</button>`);
+  $('#go').onclick = () => ask(0, 0, false);
+
+  function ask(i: number, correct: number, peeked: boolean) {
+    if (i >= ex.questions.length) return finish(correct, peeked);
+    const q = ex.questions[i];
+    const peekBtn = isRated() ? '' : `<button class="ghost" id="peek">Peek at the starting position</button>`;
+    const head = `<h2>${title}</h2><p class="meta">Question ${i + 1} of ${ex.questions.length}</p>${linesHtml(ex)}<p class="q">${esc(q.prompt)}</p>`;
+    const next = (ok: boolean) => {
+      $('#fb').innerHTML = ok ? '<span class="ok">Correct</span>' : `<span class="bad">Not quite: the answer is ${esc(q.answer)}</span>`;
+      const btn = document.createElement('button');
+      btn.className = 'primary'; btn.textContent = i + 1 < ex.questions.length ? 'Next question' : 'See results';
+      btn.onclick = () => ask(i + 1, correct + (ok ? 1 : 0), peeked);
+      $('#fb').appendChild(btn);
+    };
+    if (q.kind === 'square') {
+      h(`${head}<p class="instr">Click the square on the board.</p><div id="fb"></div>${peekBtn}`);
+      note.textContent = 'Answer board: click a square';
+      let answered = false;
+      blankBoard(ex.turn, k => {
+        if (answered) return; answered = true; onSquare = null;
+        const ok = k === q.answer;
+        cg.setAutoShapes(ok ? [circle(k, 'green')] : [circle(k, 'red'), circle(q.answer as Key, 'green')]);
+        next(ok);
+      });
+    } else {
+      h(`${head}<div class="choices">${q.options.map(o => `<button data-o="${esc(o)}">${esc(o)}</button>`).join('')}</div><div id="fb"></div>${peekBtn}`);
+      blankBoard(ex.turn, () => {});
+      panel.querySelectorAll<HTMLButtonElement>('.choices button').forEach(b => (b.onclick = () => {
+        panel.querySelectorAll<HTMLButtonElement>('.choices button').forEach(x => {
+          x.disabled = true;
+          if (x.dataset.o === q.answer) x.classList.add('right');
+        });
+        const ok = b.dataset.o === q.answer;
+        if (!ok) b.classList.add('wrong');
+        next(ok);
+      }));
+    }
+    const pk = document.getElementById('peek');
+    if (pk) pk.onclick = () => {
+      peeked = true;
+      const saved = onSquare;
+      showFen(ex.startFen, ex.turn);
+      note.textContent = 'Peeking (training only)';
+      pk.textContent = 'Hide it again';
+      pk.onclick = () => { blankBoard(ex.turn, saved ?? (() => {})); note.textContent = 'Answer board'; pk.remove(); };
+    };
+  }
+
+  function finish(correct: number, peeked: boolean) {
+    const total = ex.questions.length;
+    const secs = Math.round((Date.now() - t0) / 1000);
+    const score = correct / total;
+    const delta = record(ex, score);
+    onDone?.(correct, total, secs);
+    const lines: [string, Line][] = ex.type === 'follow' ? [['the line', ex.line]] : [['the main line', ex.main], ['the side line', ex.side]];
+    h(`<h2>${title}</h2>
+      <div class="result"><div class="big">${correct} / ${total}</div>
+      <div>${isRated() ? `Rating ${delta >= 0 ? '+' : ''}${delta} → <b>${store.rating}</b>` : peeked ? 'Training (you peeked, that\'s fine here)' : 'Training: switch to Rated to count it'}</div>
+      <div class="meta">${secs} s</div></div>
+      ${ex.daily ? `<button class="ghost" id="share">Copy my result</button>` : ''}
+      <p class="instr">Now watch it on the board:</p>
+      <div class="replay">${lines.map(([n], j) => `<button data-l="${j}">Replay ${n}</button>`).join('')}</div>
+      <div class="stepper"><button id="prev">◀</button><span id="mv"></span><button id="nxt">▶</button></div>
+      <p class="meta">From <a href="${ex.gameUrl}" target="_blank" rel="noopener">this Lichess game</a>.</p>
+      <button class="primary" id="again">${ex.daily ? 'Train some more' : 'Next exercise'}</button>`);
+    let L = lines[0][1]; let ply = -1;
+    const show = () => {
+      const mv = document.getElementById('mv'); if (!mv) return;
+      note.textContent = `Replay: ${L === lines[0][1] ? lines[0][0] : lines[1][0]}`;
+      if (ply < 0) { showFen(ex.startFen, ex.turn); mv.textContent = 'Start'; return; }
+      const u = L.uci[ply];
+      showFen(L.fens[ply], ex.turn, [u.slice(0, 2) as Key, u.slice(2, 4) as Key]);
+      mv.textContent = formatLine([L.san[ply]], ex.turn, ply);
+    };
+    const play = () => { timers.splice(0).forEach(t => clearInterval(t)); ply = -1; show(); const iv = window.setInterval(() => { if (ply >= L.san.length - 1) return clearInterval(iv); ply++; show(); }, 900); timers.push(iv); };
+    panel.querySelectorAll<HTMLButtonElement>('.replay button').forEach(b => (b.onclick = () => { L = lines[+b.dataset.l!][1]; play(); }));
+    $('#prev').onclick = () => { ply = Math.max(-1, ply - 1); show(); };
+    $('#nxt').onclick = () => { ply = Math.min(L.san.length - 1, ply + 1); show(); };
+    $('#again').onclick = () => go(ex.daily ? 'follow' : current);
+    const sh = document.getElementById('share');
+    if (sh) sh.onclick = () => {
+      const marks = ex.questions.map((_, j) => (j < correct ? '🟩' : '⬜')).join('');
+      navigator.clipboard?.writeText(`Visualization Daily ${ex.daily}\n${correct}/${total} ${marks} in ${secs}s`)
+        .then(() => { sh.textContent = 'Copied'; }, () => { sh.textContent = "Couldn't copy here"; });
+    };
+    play();
+  }
+}
+
+// ---------- rebuild the position ----------
+const ROLES: Role[] = ['king', 'queen', 'rook', 'bishop', 'knight', 'pawn'];
+function runRecall(ex: RecallEx) {
+  const target = readFen(ex.startFen);
+  const studySecs = Math.max(8, Math.min(35, Math.round(ex.pieces * 2.5)));
+  showFen(ex.startFen, ex.turn);
+  note.textContent = `${toMove(ex.turn)} · memorize it`;
+  h(`<h2>Rebuild the position</h2>
+    <p class="meta">Exercise rating ${ex.rating} · ${ex.pieces} pieces</p>
+    <p class="instr">Memorize where every piece is. When time runs out (or you click Ready) the board clears and you put the pieces back.</p>
+    <div class="timer"><div id="bar"></div></div>
+    <button class="primary" id="ready">Ready</button>`);
+  const t0 = Date.now();
+  const iv = window.setInterval(() => {
+    const f = (Date.now() - t0) / 1000 / studySecs;
+    const bar = document.getElementById('bar');
+    if (!bar) return clearInterval(iv);
+    bar.style.width = `${Math.max(0, 100 - f * 100)}%`;
+    if (f >= 1) { clearInterval(iv); build(); }
+  }, 100);
+  timers.push(iv);
+  $('#ready').onclick = () => { clearInterval(iv); build(); };
+
+  function build() {
+    let sel: Piece | 'erase' = { role: 'king', color: 'white' };
+    const pal = (c: Color) => ROLES.map(r => `<button class="pc" data-c="${c}" data-r="${r}"><span class="cg-wrap"><piece class="${c} ${r}"></piece></span></button>`).join('');
+    h(`<h2>Rebuild the position</h2>
+      <p class="instr">Pick a piece, then click squares to place it. Click a square again to remove it.</p>
+      <div class="palette">${pal('white')}</div><div class="palette">${pal('black')}<button class="pc erase" data-e="1">✕</button></div>
+      <button class="primary" id="check">Check my board</button>`);
+    const mark = () => panel.querySelectorAll<HTMLButtonElement>('.pc').forEach(b =>
+      b.classList.toggle('on', sel === 'erase' ? !!b.dataset.e : b.dataset.c === sel.color && b.dataset.r === sel.role));
+    panel.querySelectorAll<HTMLButtonElement>('.pc').forEach(b => (b.onclick = () => {
+      sel = b.dataset.e ? 'erase' : { color: b.dataset.c as Color, role: b.dataset.r as Role };
+      mark();
+    }));
+    mark();
+    note.textContent = 'Put the pieces back';
+    blankBoard(ex.turn, k => {
+      const cur = cg.state.pieces.get(k);
+      const same = cur && sel !== 'erase' && cur.role === sel.role && cur.color === sel.color;
+      cg.setPieces(new Map([[k, sel === 'erase' || same ? undefined : { ...(sel as Piece) }]]));
+    });
+    $('#check').onclick = () => {
+      onSquare = null;
+      const placed = new Map(cg.state.pieces);
+      const shapes: DrawShape[] = [];
+      let right = 0, extra = 0;
+      for (const [k, p] of target) {
+        const q = placed.get(k);
+        if (q && q.role === p.role && q.color === p.color) { right++; shapes.push(circle(k, 'green')); }
+        else shapes.push(circle(k, 'red'));
+      }
+      for (const [k] of placed) if (!target.has(k)) { extra++; shapes.push(circle(k, 'yellow')); }
+      const score = Math.max(0, (right - 0.5 * extra) / target.size);
+      const delta = record(ex, score);
+      cg.setAutoShapes(shapes);
+      h(`<h2>Rebuild the position</h2>
+        <div class="result"><div class="big">${right} / ${target.size}</div>
+        <div>${extra ? `${extra} extra piece${extra > 1 ? 's' : ''} · ` : ''}${isRated() ? `Rating ${delta >= 0 ? '+' : ''}${delta} → <b>${store.rating}</b>` : 'Training: switch to Rated to count it'}</div></div>
+        <p class="instr"><span class="dot g"></span>right <span class="dot r"></span>missing or wrong <span class="dot y"></span>shouldn't be there</p>
+        <div class="replay"><button id="mine">My board</button><button id="real">The real position</button></div>
+        <button class="primary" id="again">Next exercise</button>`);
+      $('#mine').onclick = () => { cg.set({ fen: '8/8/8/8/8/8/8/8' }); cg.setPieces(placed); cg.setAutoShapes(shapes); note.textContent = 'Your board'; };
+      $('#real').onclick = () => { showFen(ex.startFen, ex.turn); cg.setAutoShapes(shapes); note.textContent = 'The real position'; };
+      $('#again').onclick = () => go('recall');
+    };
+  }
+}
+
+// ---------- daily challenge (Lichess daily puzzle) ----------
+async function runDaily() {
+  const today = new Date().toLocaleDateString('en-CA');
+  h(`<h2>Daily challenge</h2><p class="meta">Loading today's Lichess puzzle…</p>`);
+  let ex: FollowEx | null = null;
+  try {
+    const r = await fetch('https://lichess.org/api/puzzle/daily', { headers: { Accept: 'application/json' } });
+    const j = await r.json();
+    const game = parsePgn(j.game.pgn)[0];
+    const pos = startingPosition(game.headers).unwrap();
+    let ply = 0;
+    for (const node of game.moves.mainline()) {
+      if (ply > j.puzzle.initialPly) break;
+      const m = parseSan(pos, node.san); if (!m) throw new Error('bad pgn');
+      pos.play(m); ply++;
+    }
+    const startFen = makeFen(pos.toSetup());
+    const line = playLine(pos, j.puzzle.solution);
+    if (!line) throw new Error('bad solution');
+    ex = { type: 'follow', id: `daily-${j.puzzle.id}`, gameUrl: `https://lichess.org/training/${j.puzzle.id}`,
+      lichessRating: j.puzzle.rating, startFen, turn: pos.turn, pieces: pos.board.occupied.size(),
+      rating: Math.round(600 + 140 * line.san.length + 0.25 * (j.puzzle.rating - 1500)),
+      line, questions: finalQuestions(line, 'At the end, ').slice(0, 3), daily: today };
+  } catch {
+    // Offline or blocked: everyone still gets the same bundled exercise for the date.
+    const n = [...today].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) >>> 0;
+    ex = { ...DB.follow[n % DB.follow.length], daily: today };
+  }
+  const done = store.daily[today];
+  if (done) {
+    showFen(ex.startFen, ex.turn);
+    h(`<h2>Daily challenge · ${today}</h2>
+      <div class="result"><div class="big">${done.score} / ${done.total}</div><div class="meta">${done.secs} s · come back tomorrow</div></div>
+      <p class="instr">You've done today's challenge. A new one comes with tomorrow's Lichess daily puzzle.</p>
+      <button class="primary" id="again">Train some more</button>`);
+    $('#again').onclick = () => go('follow');
+    return;
+  }
+  runLines(ex, (score, total, secs) => { store.daily[today] = { score, total, secs }; save(); });
+}
+
+// ---------- progress ----------
+function runProfile() {
+  showFen('8/8/8/8/8/8/8/8', 'white');
+  const rated = store.history.filter(r => r.rated);
+  const by = (t: string) => {
+    const xs = store.history.filter(r => r.type === t);
+    return xs.length ? `${Math.round((100 * xs.reduce((a, r) => a + r.score, 0)) / xs.length)}% over ${xs.length}` : 'none yet';
+  };
+  h(`<h2>My progress</h2>
+    <div class="result"><div class="big">${store.rating}</div><div>${store.ratedCount} rated exercise${store.ratedCount === 1 ? '' : 's'}${store.ratedCount < 20 ? ' · provisional until 20' : ''}</div></div>
+    <table><tr><th>Follow the moves</th><td>${by('follow')}</td></tr>
+    <tr><th>Branches</th><td>${by('branch')}</td></tr>
+    <tr><th>Rebuild the position</th><td>${by('recall')}</td></tr></table>
+    <h3>Recent rated results</h3>
+    ${rated.length ? `<table>${rated.slice(0, 10).map(r => `<tr><td>${new Date(r.t).toLocaleDateString()}</td><td>${r.type}</td><td>${Math.round(r.score * 100)}%</td><td>${r.delta >= 0 ? '+' : ''}${r.delta}</td></tr>`).join('')}</table>` : '<p class="meta">Switch to Rated mode to start a rating.</p>'}
+    <p class="meta">Progress is saved in this browser only (prototype).</p>
+    <button class="ghost" id="reset">Reset my progress</button>`);
+  $('#reset').onclick = () => {
+    const b = $('#reset');
+    if (b.dataset.sure) { localStorage.removeItem(KEY); location.reload(); }
+    else { b.dataset.sure = '1'; b.textContent = 'Click again to erase everything'; }
+  };
+}
+
+// Silence unused-import warnings for types used only in JSON casts.
+void posFromFen;
+renderHeader();
+go('follow');
