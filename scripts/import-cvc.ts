@@ -35,7 +35,8 @@ for (const [k, ex] of Object.entries<any>(raw.exercises)) {
   // Find the move sequence directly: the first run of tokens that plays legally from the diagram.
   // Works for every phrasing ("Visualize the position after the moves …", "How does White mate after …", "After 17 exf5 …").
   // Search only the prompt, not the footnotes: it ends at the first "?" that is followed by a footnote or the end.
-  const qEndM = [...body.matchAll(/\?(?=\s*(?:\d{1,2}\s|$))/g)][0];
+  // Book 2 also follows some questions with a pointer sentence ("See the last footnote for a hint.", "Consider both 26…Ke8 and 26…Ke6.").
+  const qEndM = [...body.matchAll(/\?(?=\s*(?:\d{1,2}\s|$|See the last footnote|Consider both))/g)][0];
   const region = qEndM ? body.slice(0, qEndM.index! + 1) : body;
   const toks = [...region.matchAll(/\S+/g)].map(t => ({ s: t[0], i: t.index! }));
   const moveNo = (t: string) => /^\d+(…|\.\.\.)?$/.test(t);

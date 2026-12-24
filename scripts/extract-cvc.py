@@ -51,7 +51,7 @@ def diagrams(glyphs):
     for t in tops:
         x0, ytop = t[1], t[4]
         w = t[3] - t[1]
-        lefts = sorted([g for g in glyphs if abs(g[1] - x0) < 2 and g[2] >= ytop - 1 and g[2] - ytop < 14 * w
+        lefts = sorted([g for g in glyphs if abs(g[1] - x0) < 4 and g[2] >= ytop - 1 and g[2] - ytop < 14 * w
                         and (g[0] == '4' or 0xC0 <= ord(g[0]) <= 0xC7)], key=lambda g: g[2])
         # de-duplicate rows by y
         rows = []
@@ -70,6 +70,7 @@ def diagrams(glyphs):
                     f = round((g[1] - lab[3]) / w)
                     if 0 <= f < 8:
                         placement['abcdefgh'[f] + str(r)] = PIECES[g[0]]
+        x0 = rows[0][1]  # align on the rank labels, not the top border
         out.append({'x0': x0, 'x1': x0 + 10 * w, 'y0': t[2], 'y1': rows[-1][4], 'placement': placement})
     return out
 
