@@ -65,6 +65,11 @@ for (const [k, ex] of Object.entries<any>(raw.exercises)) {
       const m2 = t.match(/^(\d+)…(\S+)$/); if (m2) t = m2[2];
       let mv = parseSan(pos, t);
       for (let cut = 1; !mv && cut <= 2 && /\d$/.test(t); cut++) mv = parseSan(pos, t.slice(0, -cut));
+      // Book 2 marks some moves with a superscript R (a pointer to a preparatory position), sometimes next to footnote digits.
+      if (!mv && /R\d{0,2}$/.test(t)) {
+        const noR = t.replace(/R(?=\d{0,2}$)/, '');
+        for (const c of [noR, noR.replace(/\d$/, ''), noR.replace(/\d\d$/, '')]) { if (!mv && c && c !== t) mv = parseSan(pos, c); }
+      }
       if (!mv) break;
       san.push(makeSan(pos, mv)); uci.push(makeUci(mv)); pos.play(mv); fens.push(makeFen(pos.toSetup()));
       last = j;

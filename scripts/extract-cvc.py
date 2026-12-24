@@ -17,7 +17,8 @@ if RAW:
     PIECES.update({c.upper(): c for c in 'abcdefghijklmnopqrstuvwxyz'})
 
 def is_chess_font(font):
-    return 'WRD_EMBED_SUB' in font
+    # Book 1 embeds Chess Alpha under a Word subset name; Book 2 under its own name.
+    return 'WRD_EMBED_SUB' in font or 'ChessAlpha' in font
 
 def page_items(page):
     """Return chess glyphs [(ch, x0, y0, x1, y1)] and text lines [(text, x0, y0, x1, y1)]."""
@@ -165,10 +166,12 @@ def main(path, out):
     events.sort(key=lambda e: e[0])
     answers = {}
     cur = None
+    # The highest exercise number in the book (800 in Book 1, 880 in Book 2).
+    max_ex = max((e['num'] for e in exercises), default=800) if isinstance(exercises, list) else max((int(k) for k in exercises), default=800)
     for _, kind, v in events:
         if kind == 'start':
             num, l = v
-            if num <= 800 and (cur is None or num == cur['num'] + 1 or num not in answers):
+            if num <= max_ex and (cur is None or num == cur['num'] + 1 or num not in answers):
                 cur = {'num': num, 'board': None, 'text': [l[0].strip()], 'page': _[0] + 1}
                 answers[num] = cur
                 continue
