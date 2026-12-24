@@ -5,6 +5,7 @@ import copData from './cop.json';
 import book from '@cvc-book';
 import { formatLine, finalQuestions, playLine, posFromFen, type Q, type Line } from './chesslogic';
 import { analyse, warmEngine, winPct, type Eval } from './engine';
+import { materialChange, consequence, evalNote, lineFromSans, reviewCop } from './explain';
 
 type Base = { id: string; gameUrl: string; lichessRating: number; startFen: string; turn: Color; pieces: number; rating: number };
 type FollowEx = Base & { type: 'follow'; line: Line; questions: Q[]; daily?: string };
@@ -147,7 +148,11 @@ document.querySelectorAll<HTMLButtonElement>('#source button').forEach(b =>
 let current = 'follow';
 const timers: number[] = [];
 document.querySelectorAll<HTMLButtonElement>('#nav button').forEach(b => b.addEventListener('click', () => go(b.dataset.view!)));
+// Bumped whenever a new exercise or view starts; async work (engine analysis,
+// key handlers) checks it so it can never act on a later exercise.
+let viewGen = 0;
 function go(view: string) {
+  viewGen++;
   if (store.source === 'cvc' && !['course', 'profile'].includes(view)) view = 'course';
   if (store.source === 'lichess' && view === 'course') view = 'follow';
   current = view;
@@ -346,10 +351,12 @@ function runRecall(ex: RecallEx) {
 // ---------- calculate or play? ----------
 const pawns = (cp: number) => Math.abs(cp) >= 9000
   ? (cp > 0 ? `mate in ${10000 - cp}` : `you get mated in ${10000 + cp}`)
-  : `${cp >= 0 ? '+' : '−'}${(Math.abs(cp) / 100).toFixed(1)}`;
+  : Math.abs(cp) < 5 ? '0.0' : `${cp >= 0 ? '+' : '−'}${(Math.abs(cp) / 100).toFixed(1)}`;
 // "gives +1.2", "forces mate in 3", "allows mate in 2"
-const gives = (cp: number) => cp >= 9000 ? `forces mate in ${10000 - cp}` : cp <= -9000 ? `allows mate in ${10000 + cp}` : `gives ${pawns(cp)}`;
+const gives = (cp: number) => cp >= 9000 ? `forces mate in ${10000 - cp} (Stockfish)` : cp <= -9000 ? `allows mate in ${10000 + cp} (Stockfish)` : `gives ${pawns(cp)} (engine evaluation)`;
 function runCop(ex: CopEx) {
+  const gen = ++viewGen;
+  const live = () => gen === viewGen;
   if (import.meta.env.DEV) (window as unknown as { __vtCop?: CopEx }).__vtCop = ex; // automated browser tests (dev server only)
   showFen(ex.startFen, ex.turn);
   note.textContent = `${toMove(ex.turn)} · you are ${ex.turn}`;
@@ -400,7 +407,8 @@ function runCop(ex: CopEx) {
     const target = Math.ceil(line.length / 2);   // the player's moves in the prepared line
     let fen = ex.startFen;
     const sans: string[] = [];
-    let played = 0, userMoves = 0, misses = 0, onLine = true;
+    let played = 0, userMoves = 0, misses = 0, onLine = true, shown = false;
+    let firstMiss = sum.okMove ? -2 : -1; // ply before the first mistake (-1: the start; -2: none)
     const opp: Color = ex.turn === 'white' ? 'black' : 'white';
     warmEngine();
     h(`<h2>Finish it</h2>
@@ -410,7 +418,7 @@ function runCop(ex: CopEx) {
       <p class="instr">Now play the ${ex.kind === 'defend' ? 'defence' : 'combination'} through to the end. Your opponent answers with the best replies.</p>
       <div class="ftmoves" id="ft-moves"></div>
       <p id="ft-msg" class="q"></p>`);
-    const alive = () => !!document.getElementById('ft-msg');
+    const alive = () => live() && !!document.getElementById('ft-msg');
     const msg = (t: string, cls = 'q') => { const el = document.getElementById('ft-msg'); if (el) { el.className = cls; el.innerHTML = t; } };
     const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
@@ -493,6 +501,7 @@ function runCop(ex: CopEx) {
         const bestU = onLine ? line[played] : before?.best;
         if (!bestU) { apply(u); userMoves++; onLine = false; return opponent(); } // no engine and off the line
         tries++; misses++;
+        if (firstMiss === -2) firstMiss = sans.length - 1;
         msg('Working out why…', 'hint');
         const why = await whyWrong(fen, u, before, ae);
         if (!alive()) return;
@@ -505,6 +514,7 @@ function runCop(ex: CopEx) {
           msg(`${why ? why + ' ' : ''}The move was <b>${esc(sanOf(fen, bestU))}</b>. ${right}`, 'bad');
           await sleep(4500);
           if (!alive()) return;
+          shown = true;
           apply(bestU); userMoves++; return opponent();
         }
         msg(`${esc(sanOf(fen, u))} lets it slip. ${why ? why + ' ' : ''}Try again.`, 'bad');
@@ -514,11 +524,11 @@ function runCop(ex: CopEx) {
 
     function done() {
       if (!alive()) return;
-      report(sum, { sans, misses, endFen: fen });
+      report(sum, { sans, misses, endFen: fen, shown, firstMiss });
     }
   }
 
-  function report(sum: CopSummary, follow: { sans: string[]; misses: number; endFen: string } | null) {
+  function report(sum: CopSummary, follow: { sans: string[]; misses: number; endFen: string; shown: boolean; firstMiss: number } | null) {
     const { okChoice, okMove, mine, best, orig, dest } = sum;
     // Finishing earns 1 if clean, 0.5 after one correction, 0 once a move had to
     // be shown. If the first move was missed, the key move was shown to start the
@@ -540,23 +550,23 @@ function runCop(ex: CopEx) {
     let story: string;
     if (ex.kind === 'defend') {
       const second = ex.moves[1];
-      story = `<b>Critical moment, on defence.</b> Only ${esc(best[1])} holds (${pawns(best[2])}). Everything else falls apart: the next best, ${esc(second[1])}, ${gives(second[2])}. Positions like this are where games are lost without noticing.`;
+      story = `<b>Critical moment, on defence.</b> Only ${esc(best[1])} holds (engine evaluation ${pawns(best[2])}). Everything else falls apart: the next best, ${esc(second[1])}, ${gives(second[2])}. Positions like this are where games are lost without noticing.`;
     } else if (ex.label === 'calculate') {
       const second = ex.moves[1];
-      story = `<b>Critical moment.</b> ${esc(best[1])} is the move (${best[2] >= 9000 ? pawns(best[2]) : pawns(best[2]) + ' for you'}). The next best, ${esc(second[1])}, ${second[2] <= -9000 ? gives(second[2]) : 'only ' + gives(second[2])}.`;
+      story = `<b>Critical moment.</b> ${esc(best[1])} is the move (${best[2] >= 9000 ? 'Stockfish: ' + pawns(best[2]) : 'engine evaluation ' + pawns(best[2]) + ' for you'}). The next best, ${esc(second[1])}, ${second[2] <= -9000 ? gives(second[2]) : 'only ' + gives(second[2])}.`;
     } else {
       story = `<b>Quiet position.</b> ${good.length} moves are within a few tenths of a pawn of the best: ${good.slice(0, 6).map(m => esc(m[1])).join(', ')}${good.length > 6 ? '…' : ''}. A normal move and a safety check were enough; long calculation here mostly burns clock time.`;
     }
     const yours = mine
-      ? (okMove ? `Your ${esc(mine[1])} is ${mine[0] === best[0] ? (ex.kind === 'defend' ? 'the only move, well found' : 'the best move') : 'a good move'} (${pawns(mine[2])}).`
+      ? (okMove ? `Your ${esc(mine[1])} is ${mine[0] === best[0] ? (ex.kind === 'defend' ? 'the only move, well found' : 'the best move') : 'a good move'} (engine evaluation ${pawns(mine[2])}).`
                 : `Your ${esc(mine[1])} ${gives(mine[2])}${ex.label === 'play' ? ': even in a quiet position, the safety check matters.' : '.'}`)
       : 'That move wasn\'t in the engine\'s list.';
     let finishTxt = '';
     if (follow) {
       const endPos = posFromFen(follow.endFen);
-      const swing = materialFor(follow.endFen, ex.turn) - materialFor(ex.startFen, ex.turn);
+      const mat = materialChange(ex.startFen, follow.endFen, ex.turn);
       const result = endPos.isCheckmate() ? (endPos.turn === ex.turn ? 'and you were mated' : 'ending in checkmate')
-        : swing > 0 ? `winning ${swing} point${swing === 1 ? '' : 's'} of material` : swing < 0 ? `down ${-swing} point${swing === -1 ? '' : 's'} of material` : 'with material level';
+        : mat.text ? `and ${mat.text}` : 'with material level';
       finishTxt = `<p class="instr"><b>The sequence:</b> ${esc(formatLine(follow.sans, ex.turn))}, ${result}.
         ${follow.misses === 0 ? 'You played it through without a slip.' : `You needed ${follow.misses} correction${follow.misses === 1 ? '' : 's'} along the way.`}</p>`;
     }
@@ -571,27 +581,52 @@ function runCop(ex: CopEx) {
       if (mine) addLine('Your move', [mine[1]]);
       if (!mine || mine[0] !== best[0]) addLine('Best move', [best[1]]);
     }
+    const rv = reviewCop(okChoice, okMove, follow ? follow.misses : null, !!follow?.shown);
+    lastCopReview = rv;
+    const critical = ex.label === 'calculate';
+    const tick = (ok: boolean, t: string) => `<li class="${ok ? 'ok' : 'bad'}">${ok ? '✓' : '✗'} ${t}</li>`;
+    const checklist = `<ul class="review">
+      ${tick(okChoice, okChoice ? (critical ? 'Critical position recognized' : 'Quiet position recognized') : (critical ? 'Missed that this position needed calculation' : 'Calculated where a normal move was enough'))}
+      ${tick(okMove, okMove ? 'Good first move' : 'First move missed')}
+      ${follow ? tick(rv.continuation === 'clean', rv.continuation === 'clean' ? 'Continuation played cleanly' : rv.continuation === 'shown' ? 'Continuation: a move had to be shown' : 'Continuation: needed a correction') : ''}
+    </ul>`;
+    const wrongTxt: Record<string, [string, string]> = {
+      'recognition': critical
+        ? ['You treated a critical position as a quiet one. A normal move was not enough here; it needed concrete calculation.',
+           'Before moving, look at every check, capture and threat for both sides. If one of them changes the material or the safety of a king, stop and calculate.']
+        : ['You spent calculation on a quiet position. A sensible move and a quick safety check were enough.',
+           'In quiet positions, choose a sound move, check that it leaves nothing hanging, and save your clock for the critical moments.'],
+      'first-move': ['You saw that the position was critical but chose the wrong first move.',
+           'List every forcing move (checks, captures, threats) before choosing one, and check your opponent\'s best reply to each.'],
+      'continuation': [`You found the right first move but went wrong later in the sequence${follow && follow.firstMiss >= 0 ? `, after ${esc(formatLine(follow.sans.slice(0, follow.firstMiss + 1), ex.turn))}` : ''}.`,
+           'At each step of a combination, look at your opponent\'s most forcing replies before you commit to your next move.'],
+    };
+    const review = rv.error === 'none' ? '' : `<p class="instr"><b>What went wrong:</b> ${wrongTxt[rv.error][0]}</p>
+      <p class="instr"><b>Training focus:</b> ${wrongTxt[rv.error][1]}</p>`;
     h(`<h2>Calculate or play?</h2>
       <div class="result"><div class="big">${points % 1 ? points.toFixed(1) : points} / ${outOf}</div>
       <div>${okChoice ? 'Right call' : 'Wrong call'} · ${okMove ? 'good move' : 'missed it'}${follow ? ` · ${follow.misses === 0 ? 'finished cleanly' : 'finished with help'}` : ''}</div>
       <div>${ratingLine(delta, 'Training: switch to Rated to count it')}</div></div>
+      ${checklist}
+      ${review}
       <p class="instr">${story}</p>
       <p class="instr">${yours}</p>
       ${mine && !okMove ? '<p class="instr why" id="why"><span class="hint">Working out why…</span></p>' : ''}
       ${finishTxt}
       <p class="hint">Calculation triggers here: ${ex.checks} checking move${ex.checks === 1 ? '' : 's'} and ${ex.captures} capture${ex.captures === 1 ? '' : 's'} available.${follow ? '' : ' Blue arrow: the engine\'s best move.'}</p>
       ${stepLines.length ? `<div class="replay">${stepLines.map(([n], j) => `<button data-l="${j}"${j === 0 ? ' class="on"' : ''}>${esc(n)}</button>`).join('')}</div>
+      ${follow && follow.firstMiss > -2 ? '<button id="tomiss" class="linkish">Jump to just before your first mistake</button>' : ''}
       <div class="stepper"><button id="first" title="Start">⏮</button><button id="prev" title="Back (←)">◀</button><span id="mv"></span><button id="nxt" title="Forward (→)">▶</button><button id="last" title="End">⏭</button></div>` : ''}
       <p class="meta">Labelled by Stockfish. From <a href="${ex.gameUrl}" target="_blank" rel="noopener">this Lichess game</a>.</p>
       <button class="primary" id="again">Next position</button>${retryBtn}`);
     note.textContent = '';
-    if (stepLines.length) stepThrough(ex.startFen, stepLines, follow ? [] : copArrows);
+    if (stepLines.length) stepThrough(ex.startFen, stepLines, follow ? [] : copArrows, live, follow && follow.firstMiss > -2 ? follow.firstMiss : null);
     if (mine && !okMove) {
       const before = { cp: best[2], mate: best[2] >= 9000 ? 10000 - best[2] : null };
       const afterFen = playUci(ex.startFen, mine[0]).fen;
       void (async () => {
         const ae = posFromFen(afterFen).isEnd() ? null : await analyse(afterFen, 800);
-        const el = document.getElementById('why'); if (!el) return;
+        const el = document.getElementById('why'); if (!el || !live()) return;
         const why = await whyWrong(ex.startFen, mine[0], before, ae);
         if (why) el.innerHTML = `<b>Why:</b> ${why}`; else el.remove();
       })();
@@ -601,64 +636,70 @@ function runCop(ex: CopEx) {
   }
 }
 
-// Play a line from fen: the given moves first, then the engine's best, up to n plies.
-async function playOut(fen: string, first: string, n: number, given: string[] = []) {
+// Play a line from fen: the given moves first, then the engine's best, for at least
+// `min` plies and on while the last move was a capture (so an exchange is never
+// cut in half), up to `max`. Stops at mate.
+async function playOut(fen: string, first: string, given: string[] = [], min = 6, max = 10) {
   const sans: string[] = [];
   let cur = fen; let next: string | undefined = first; let mate = false;
-  for (let k = 0; k < n && next; k++) {
+  for (let k = 0; k < max && next; k++) {
     if (!posFromFen(cur).isLegal(next)) break;
+    const capture = !!posFromFen(cur).get(next.slice(2, 4) as Key) || /x/.test(sanOf(cur, next));
     const r = playUci(cur, next);
     sans.push(r.san); cur = r.fen;
     if (r.mate) { mate = true; break; }
-    next = given[k + 1] ?? (k + 1 < n ? (await analyse(cur, 300))?.best : undefined);
+    if (k + 1 >= min && !capture) break;
+    next = given[k + 1] ?? (await analyse(cur, 300))?.best;
   }
   return { sans, endFen: cur, mate };
 }
+const pieceName = (fen: string, sq: string) => { const p = posFromFen(fen).get(sq as Key); return p ? p.role : ''; };
 
-// Why a move is a mistake: what the punishing line does (mate, material), else how
-// much of the position it throws away. Empty if the engine isn't available.
+// Why a move is a mistake, as three plain answers: what was overlooked (the
+// opponent's reply, described only by what it visibly does: check, capture,
+// mate), the consequence (concrete material in the engine's line, kept separate
+// from the engine's evaluation), and the evaluation itself, labelled. Nothing
+// here guesses at ideas the engine output doesn't show. Empty without an engine.
 async function whyWrong(fen: string, uci: string, before: { cp: number; mate: number | null } | null, ae: Eval | null): Promise<string> {
   if (!ae || !ae.best) return '';
   const me = posFromFen(fen).turn;
   const mySan = esc(sanOf(fen, uci));
-  const after = playUci(fen, uci);
-  const out = await playOut(after.fen, ae.best, 6);
+  const after = playUci(fen, uci).fen;
+  const replySan = esc(sanOf(after, ae.best));
+  const takes = pieceName(after, ae.best.slice(2, 4));
+  const replyIs = /#/.test(replySan) ? ', which is checkmate' : takes ? `, which takes your ${takes}` : /\+/.test(replySan) ? ', a check' : '';
+  const out = await playOut(after, ae.best);
   const line = esc(out.sans.join(' '));
-  const mine = -ae.cp;
-  const range = before ? ` (${pawns(before.cp)} to ${pawns(mine)})` : '';
-  if (ae.mate !== null && ae.mate > 0) return `After ${mySan}, your opponent has a forced mate: ${line}${out.mate ? '' : '…'}`;
-  if (before && before.mate !== null && before.mate > 0) return `You had a forced mate in ${before.mate}, and ${mySan} lets it go${range}.`;
-  const lost = materialFor(fen, me) - materialFor(out.endFen, me);
-  if (lost >= 1) return `After ${mySan}, ${line} leaves you ${lost} point${lost === 1 ? '' : 's'} of material down${range}.`;
-  if (before && before.cp > 100 && mine < -100) return `${mySan} hands over the game: after ${line}, your opponent is on top${range}.`;
-  if (before && before.cp - mine >= 100) return `${mySan} lets most of your advantage go${range}. Look for something more forcing.`;
-  return `After ${mySan}, the best answer is ${line}${range}.`;
+  const mine = -ae.cp; // evaluation for the player after the reply
+  const evalTxt = before ? ` ${evalNote(before.cp, mine)}` : '';
+  // Mates: from Stockfish at limited depth, so worded as the engine's finding.
+  if (ae.mate !== null && ae.mate > 0) {
+    return `After ${mySan}, you overlooked ${replySan}${replyIs}. Stockfish finds a forced checkmate for your opponent: ${line}${out.mate ? '' : '…'}`;
+  }
+  if (before && before.mate !== null && before.mate > 0) {
+    return `You had a forced mating sequence (Stockfish: mate in ${before.mate}), and ${mySan} misses it. ${consequence(before.cp, mine)}${evalTxt}`;
+  }
+  const mat = materialChange(fen, out.endFen, me);
+  const matTxt = mat.net < 0 ? ` In the engine's line (${line}) ${mat.text}.` : '';
+  const cons = before ? consequence(before.cp, mine) : '';
+  if (!matTxt && !cons) return '';
+  return `After ${mySan}, you overlooked ${replySan}${replyIs}.${matTxt}${cons ? ' ' + cons : ''}${evalTxt}`;
 }
 
-// What the right move achieves, shown with it after a second miss.
+// What the right move achieves, shown with it once it is revealed.
 async function whyRight(fen: string, uci: string, given: string[] = []): Promise<string> {
   const me = posFromFen(fen).turn;
-  const out = await playOut(fen, uci, 6, given);
+  const out = await playOut(fen, uci, given);
   const line = esc(out.sans.join(' '));
-  if (out.mate && posFromFen(out.endFen).turn !== me) return `It forces mate: ${line}.`;
-  const won = materialFor(out.endFen, me) - materialFor(fen, me);
-  if (won >= 1) return `It wins ${won} point${won === 1 ? '' : 's'} of material: ${line}.`;
-  return `It keeps the pressure: ${line}.`;
+  if (out.mate && posFromFen(out.endFen).turn !== me) return `It leads to checkmate: ${line}.`;
+  const mat = materialChange(fen, out.endFen, me);
+  if (mat.net > 0) return `In the line ${line}, ${mat.text}.`;
+  return `The line continues ${line}.`;
 }
 
-// A line from SAN moves played from a position (null if any move is illegal there).
-function lineFromSans(fen: string, sans: string[]): Line | null {
-  const pos = posFromFen(fen);
-  const L: Line = { san: [], uci: [], fens: [] };
-  for (const s of sans) {
-    const u = pos.playSan(s); if (!u) return null;
-    L.uci.push(u); L.san.push(s); L.fens.push(pos.fen());
-  }
-  return L;
-}
 // Click (or arrow-key) through finished lines on the board. Every line starts from
 // startFen. Opens at the end of the first line, where the result arrows are shown.
-function stepThrough(startFen: string, lines: [string, Line][], endArrows: DrawShape[]) {
+function stepThrough(startFen: string, lines: [string, Line][], endArrows: DrawShape[], live: () => boolean, missPly: number | null) {
   const startTurn = posFromFen(startFen).turn;
   let [name, L] = lines[0];
   let ply = L.san.length - 1;
@@ -670,20 +711,26 @@ function stepThrough(startFen: string, lines: [string, Line][], endArrows: DrawS
     cg.set({ fen, lastMove: u ? [u.slice(0, 2) as Key, u.slice(2, 4) as Key] : undefined, check: pos.isCheck() ? pos.turn : false });
     cg.setAutoShapes(L === lines[0][1] && ply === L.san.length - 1 ? endArrows : []);
     mv.textContent = ply < 0 ? 'Start' : `${formatLine([L.san[ply]], startTurn, ply)}  (${ply + 1}/${L.san.length})`;
-    note.textContent = `${name}: ${ply < 0 ? 'starting position' : `move ${ply + 1} of ${L.san.length}`}`;
+    note.textContent = `${name}: ${ply < 0 ? 'starting position' : `move ${ply + 1} of ${L.san.length}`}${L === lines[0][1] && missPly !== null && ply === missPly ? ' · just before your first mistake' : ''}`;
   };
   const go = (p: number) => { ply = Math.max(-1, Math.min(L.san.length - 1, p)); show(); };
   $('#first').onclick = () => go(-1);
   $('#prev').onclick = () => go(ply - 1);
   $('#nxt').onclick = () => go(ply + 1);
   $('#last').onclick = () => go(L.san.length - 1);
+  const miss = document.getElementById('tomiss');
+  if (miss && missPly !== null) miss.onclick = () => {
+    [name, L] = lines[0];
+    panel.querySelectorAll('.replay button').forEach((x, i) => x.classList.toggle('on', i === 0));
+    go(missPly);
+  };
   panel.querySelectorAll<HTMLButtonElement>('.replay button').forEach(b => (b.onclick = () => {
     [name, L] = lines[+b.dataset.l!];
     panel.querySelectorAll('.replay button').forEach(x => x.classList.toggle('on', x === b));
     go(-1);
   }));
   const key = (e: KeyboardEvent) => {
-    if (!document.getElementById('mv')) return document.removeEventListener('keydown', key);
+    if (!live() || !document.getElementById('mv')) return document.removeEventListener('keydown', key);
     if ((e.target as HTMLElement).closest('input, textarea')) return;
     if (e.key === 'ArrowLeft') { e.preventDefault(); go(ply - 1); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); go(ply + 1); }
@@ -691,6 +738,10 @@ function stepThrough(startFen: string, lines: [string, Line][], endArrows: DrawS
   document.addEventListener('keydown', key);
   show();
 }
+
+// The last attempt's review, for the January analytics (see the beta plan).
+let lastCopReview: ReturnType<typeof reviewCop> | null = null;
+void lastCopReview;
 
 type CopSummary = { okChoice: boolean; okMove: boolean; mine: CopEx['moves'][number] | undefined; best: CopEx['moves'][number]; orig: Key; dest: Key };
 function uciFrom(fen: string, orig: Key, dest: Key) {
@@ -709,12 +760,6 @@ function forcingMove(fen: string, uci: string) {
   if (!pos.isLegal(uci)) return false;
   const m = pos.play(uci);
   return m.captured || m.promotion || pos.isCheck();
-}
-function materialFor(fen: string, color: Color) {
-  const V: Record<string, number> = { pawn: 1, knight: 3, bishop: 3, rook: 5, queen: 9, king: 0 };
-  let me = 0, them = 0;
-  for (const [, p] of posFromFen(fen).pieces()) { if (p.color === color) me += V[p.role]; else them += V[p.role]; }
-  return me - them;
 }
 
 // ---------- Chess Visualization Course (only in builds that include the book) ----------

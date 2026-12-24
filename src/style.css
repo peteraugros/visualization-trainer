@@ -103,3 +103,9 @@ details { margin: 8px 0; } summary { cursor: pointer; color: var(--accent); }
 .cm-chessboard .arrow.ar-yellow .arrow-head { fill: #e68f00; opacity: .85; }
 .cm-chessboard .arrow.ar-yellow .arrow-line { stroke: #e68f00; stroke-linecap: round; opacity: .7; }
 .pc-svg { display: block; width: 100%; height: 100%; }
+
+.review { list-style: none; padding: 0; margin: 10px 0; }
+.review li { margin: 3px 0; }
+.review li.ok { color: #2e6b4f; }
+.review li.bad { color: #a33a2c; }
+button.linkish { background: none; border: none; color: #2e6b4f; text-decoration: underline; padding: 4px 0; cursor: pointer; font: inherit; }
