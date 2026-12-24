@@ -71,6 +71,21 @@ const h = (html: string) => { panel.innerHTML = html; };
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const toMove = (c: Color) => (c === 'white' ? 'White' : 'Black') + ' to move';
 const isRated = () => store.mode === 'rated';
+// A retry repeats an exercise you've already seen, so it never changes the rating.
+let retrying = false;
+const counts = () => isRated() && !retrying;
+const modeTag = () => (retrying ? ' · retry, unrated' : isRated() ? '' : ' · training mode');
+function ratingLine(delta: number, training: string) {
+  if (retrying) return 'Retry: unrated';
+  return isRated() ? `Rating ${delta >= 0 ? '+' : ''}${delta} → <b>${store.rating}</b>` : training;
+}
+function retry(run: () => void) {
+  timers.splice(0).forEach(t => clearInterval(t));
+  retrying = true;
+  note.textContent = '';
+  run();
+}
+const retryBtn = '<button class="ghost" id="retry">Try again (unrated)</button>';
 
 function elo(exRating: number, score: number) {
   const expected = 1 / (1 + Math.pow(10, (exRating - store.rating) / 400));
@@ -79,12 +94,12 @@ function elo(exRating: number, score: number) {
 }
 function record(ex: Ex, score: number): number {
   let delta = 0;
-  if (isRated()) {
+  if (counts()) {
     delta = elo(ex.rating, score);
     store.rating += delta;
     store.ratedCount++;
   }
-  store.history.unshift({ t: Date.now(), type: ex.type, id: ex.id, score, delta, rated: isRated() });
+  store.history.unshift({ t: Date.now(), type: ex.type, id: ex.id, score, delta, rated: counts() });
   store.history = store.history.slice(0, 200);
   save();
   renderHeader();
@@ -113,6 +128,7 @@ const timers: number[] = [];
 document.querySelectorAll<HTMLButtonElement>('#nav button').forEach(b => b.addEventListener('click', () => go(b.dataset.view!)));
 function go(view: string) {
   current = view;
+  retrying = false;
   timers.splice(0).forEach(t => clearInterval(t));
   document.querySelectorAll<HTMLButtonElement>('#nav button').forEach(b => b.classList.toggle('on', b.dataset.view === view));
   note.textContent = '';
@@ -138,7 +154,7 @@ function runLines(ex: FollowEx | BranchEx, onDone?: (score: number, total: numbe
   note.textContent = `${toMove(ex.turn)} · starting position`;
   const t0 = Date.now();
   h(`<h2>${title}</h2>
-    <p class="meta">Exercise rating ${ex.rating}${isRated() ? '' : ' · training mode'} · ${toMove(ex.turn)}</p>
+    <p class="meta">Exercise rating ${ex.rating}${modeTag()} · ${toMove(ex.turn)}</p>
     <p class="instr">Study the position. Read the moves below and play them out <b>in your head</b>. The board won't move.</p>
     ${linesHtml(ex)}
     <button class="primary" id="go">I've got it. Ask me</button>`);
@@ -195,18 +211,18 @@ function runLines(ex: FollowEx | BranchEx, onDone?: (score: number, total: numbe
     const secs = Math.round((Date.now() - t0) / 1000);
     const score = correct / total;
     const delta = record(ex, score);
-    onDone?.(correct, total, secs);
+    if (!retrying) onDone?.(correct, total, secs);
     const lines: [string, Line][] = ex.type === 'follow' ? [['the line', ex.line]] : [['the main line', ex.main], ['the side line', ex.side]];
     h(`<h2>${title}</h2>
       <div class="result"><div class="big">${correct} / ${total}</div>
-      <div>${isRated() ? `Rating ${delta >= 0 ? '+' : ''}${delta} → <b>${store.rating}</b>` : peeked ? 'Training (you peeked, that\'s fine here)' : 'Training: switch to Rated to count it'}</div>
+      <div>${ratingLine(delta, peeked ? 'Training (you peeked, that\'s fine here)' : 'Training: switch to Rated to count it')}</div>
       <div class="meta">${secs} s</div></div>
       ${ex.daily ? `<button class="ghost" id="share">Copy my result</button>` : ''}
       <p class="instr">Now watch it on the board:</p>
       <div class="replay">${lines.map(([n], j) => `<button data-l="${j}">Replay ${n}</button>`).join('')}</div>
       <div class="stepper"><button id="prev">◀</button><span id="mv"></span><button id="nxt">▶</button></div>
       <p class="meta">From <a href="${ex.gameUrl}" target="_blank" rel="noopener">this Lichess game</a>.</p>
-      <button class="primary" id="again">${ex.daily ? 'Train some more' : 'Next exercise'}</button>`);
+      <button class="primary" id="again">${ex.daily ? 'Train some more' : 'Next exercise'}</button>${retryBtn}`);
     let L = lines[0][1]; let ply = -1;
     const show = () => {
       const mv = document.getElementById('mv'); if (!mv) return;
@@ -221,6 +237,7 @@ function runLines(ex: FollowEx | BranchEx, onDone?: (score: number, total: numbe
     $('#prev').onclick = () => { ply = Math.max(-1, ply - 1); show(); };
     $('#nxt').onclick = () => { ply = Math.min(L.san.length - 1, ply + 1); show(); };
     $('#again').onclick = () => go(ex.daily ? 'follow' : current);
+    $('#retry').onclick = () => retry(() => runLines(ex, onDone));
     const sh = document.getElementById('share');
     if (sh) sh.onclick = () => {
       const marks = ex.questions.map((_, j) => (j < correct ? '🟩' : '⬜')).join('');
@@ -239,7 +256,7 @@ function runRecall(ex: RecallEx) {
   showFen(ex.startFen, ex.turn);
   note.textContent = `${toMove(ex.turn)} · memorize it`;
   h(`<h2>Rebuild the position</h2>
-    <p class="meta">Exercise rating ${ex.rating} · ${ex.pieces} pieces</p>
+    <p class="meta">Exercise rating ${ex.rating} · ${ex.pieces} pieces${modeTag()}</p>
     <p class="instr">Memorize where every piece is. When time runs out (or you click Ready) the board clears and you put the pieces back.</p>
     <div class="timer"><div id="bar"></div></div>
     <button class="primary" id="ready">Ready</button>`);
@@ -290,13 +307,14 @@ function runRecall(ex: RecallEx) {
       cg.setAutoShapes(shapes);
       h(`<h2>Rebuild the position</h2>
         <div class="result"><div class="big">${right} / ${target.size}</div>
-        <div>${extra ? `${extra} extra piece${extra > 1 ? 's' : ''} · ` : ''}${isRated() ? `Rating ${delta >= 0 ? '+' : ''}${delta} → <b>${store.rating}</b>` : 'Training: switch to Rated to count it'}</div></div>
+        <div>${extra ? `${extra} extra piece${extra > 1 ? 's' : ''} · ` : ''}${ratingLine(delta, 'Training: switch to Rated to count it')}</div></div>
         <p class="instr"><span class="dot g"></span>right <span class="dot r"></span>missing or wrong <span class="dot y"></span>shouldn't be there</p>
         <div class="replay"><button id="mine">My board</button><button id="real">The real position</button></div>
-        <button class="primary" id="again">Next exercise</button>`);
+        <button class="primary" id="again">Next exercise</button>${retryBtn}`);
       $('#mine').onclick = () => { cg.set({ fen: '8/8/8/8/8/8/8/8' }); cg.setPieces(placed); cg.setAutoShapes(shapes); note.textContent = 'Your board'; };
       $('#real').onclick = () => { showFen(ex.startFen, ex.turn); cg.setAutoShapes(shapes); note.textContent = 'The real position'; };
       $('#again').onclick = () => go('recall');
+      $('#retry').onclick = () => retry(() => runRecall(ex));
     };
   }
 }
@@ -312,7 +330,7 @@ function runCop(ex: CopEx) {
   note.textContent = `${toMove(ex.turn)} · you are ${ex.turn}`;
   const t0 = Date.now();
   h(`<h2>Calculate or play?</h2>
-    <p class="meta">Exercise rating ${ex.rating}${isRated() ? '' : ' · training mode'} · ${toMove(ex.turn)}</p>
+    <p class="meta">Exercise rating ${ex.rating}${modeTag()} · ${toMove(ex.turn)}</p>
     <p class="instr">It's your move in a real game. Does this position call for <b>concrete calculation</b>, or is it a position for a <b>normal move</b> and a quick safety check?</p>
     <div class="choices big2"><button data-c="calculate">Calculate</button><button data-c="play">Play</button></div>
     <p class="hint">Decide fast, the way you would at the board. You'll play a move next.</p>`);
@@ -370,14 +388,15 @@ function runCop(ex: CopEx) {
     h(`<h2>Calculate or play?</h2>
       <div class="result"><div class="big">${(okChoice ? 1 : 0) + (okMove ? 1 : 0)} / 2</div>
       <div>${okChoice ? 'Right call' : 'Wrong call'} · ${okMove ? 'good move' : 'missed it'}</div>
-      <div>${isRated() ? `Rating ${delta >= 0 ? '+' : ''}${delta} → <b>${store.rating}</b>` : 'Training: switch to Rated to count it'}</div></div>
+      <div>${ratingLine(delta, 'Training: switch to Rated to count it')}</div></div>
       <p class="instr">${story}</p>
       <p class="instr">${yours}</p>
       <p class="hint">Calculation triggers here: ${ex.checks} checking move${ex.checks === 1 ? '' : 's'} and ${ex.captures} capture${ex.captures === 1 ? '' : 's'} available. Blue arrow: the engine's best move.</p>
       <p class="meta">Labelled by Stockfish. From <a href="${ex.gameUrl}" target="_blank" rel="noopener">this Lichess game</a>.</p>
-      <button class="primary" id="again">Next position</button>`);
+      <button class="primary" id="again">Next position</button>${retryBtn}`);
     note.textContent = '';
     $('#again').onclick = () => go('cop');
+    $('#retry').onclick = () => retry(() => runCop(ex));
   }
 }
 
@@ -415,8 +434,10 @@ async function runDaily() {
     h(`<h2>Daily challenge · ${today}</h2>
       <div class="result"><div class="big">${done.score} / ${done.total}</div><div class="meta">${done.secs} s · come back tomorrow</div></div>
       <p class="instr">You've done today's challenge. A new one comes with tomorrow's Lichess daily puzzle.</p>
-      <button class="primary" id="again">Train some more</button>`);
+      <button class="primary" id="again">Train some more</button>${retryBtn}`);
     $('#again').onclick = () => go('follow');
+    const dex = ex;
+    $('#retry').onclick = () => retry(() => runLines(dex));
     return;
   }
   runLines(ex, (score, total, secs) => { store.daily[today] = { score, total, secs }; save(); });

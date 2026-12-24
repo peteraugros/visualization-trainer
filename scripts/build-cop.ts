@@ -15,7 +15,7 @@ import { legalMoves } from '../src/chesslogic.ts';
 import { makeUci } from 'chessops/util';
 
 const [, , csvPath, outPath, sfPath = 'stockfish'] = process.argv;
-const N_EACH = 90, N_DEFEND = 70;
+const N_ATTACK = +(process.env.COP_ATTACK ?? 90), N_QUIET = +(process.env.COP_QUIET ?? 90), N_DEFEND = +(process.env.COP_DEFEND ?? 70);
 
 // ---- engine ----
 const sf = spawn(sfPath);
@@ -59,16 +59,18 @@ const critical: any[] = prev.filter(e => kindOf(e) === 'attack').map(e => ({ ...
 const defend: any[] = prev.filter(e => kindOf(e) === 'defend');
 const quiet: any[] = prev.filter(e => kindOf(e) === 'quiet').map(e => ({ ...e, kind: 'quiet' }));
 const seen = new Set(prev.map(e => e.startFen));
+// COP_EXCLUDE=<file.json>: also skip positions already in another set.
+if (process.env.COP_EXCLUDE) for (const e of JSON.parse(readFileSync(process.env.COP_EXCLUDE, 'utf8'))) seen.add(e.startFen);
 
 async function main() {
   send('uci'); await until(l => l === 'uciok');
-  send('setoption name Threads value 4'); send('setoption name Hash value 128');
+  send(`setoption name Threads value ${process.env.COP_THREADS ?? 4}`); send('setoption name Hash value 128');
   send('isready'); await until(l => l === 'readyok');
   let looked = 0;
   const offset = +(process.env.COP_OFFSET ?? 150000);
   seed += offset;
   for (const row of rows.slice(offset)) {   // a different slice from the visualization exercises
-    const full = () => critical.length >= N_EACH && quiet.length >= N_EACH && defend.length >= N_DEFEND;
+    const full = () => critical.length >= N_ATTACK && quiet.length >= N_QUIET && defend.length >= N_DEFEND;
     if (full()) break;
     if (rand() > 0.08) continue;
     const [id, fen, movesStr, ratingS, rdS, popS, playsS, , gameUrl] = row.split(',');
@@ -89,9 +91,9 @@ async function main() {
       const isDefend = w1 - w2 >= 25 && w1 < 55 && w1 >= 15;
       const isQuiet = w1 - w3 <= 4 && w1 >= 30 && w1 <= 70;
       const isCritical = isAttack || isDefend;
-      if (isAttack && critical.length >= N_EACH) continue;
+      if (isAttack && critical.length >= N_ATTACK) continue;
       if (isDefend && defend.length >= N_DEFEND) continue;
-      if (isQuiet && quiet.length >= N_EACH) continue;
+      if (isQuiet && quiet.length >= N_QUIET) continue;
       if (!isCritical && !isQuiet) continue;
       // Full pass: every legal move, so any move the player tries can be judged.
       const all = await analyse(f, 256, 12);
