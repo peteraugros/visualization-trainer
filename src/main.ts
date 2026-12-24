@@ -8,6 +8,8 @@ import 'chessground/assets/chessground.brown.css';
 import 'chessground/assets/chessground.cburnett.css';
 import './style.css';
 import data from './exercises.json';
+import copData from './cop.json';
+import { chessgroundDests } from 'chessops/compat';
 import { formatLine, finalQuestions, playLine, posFromFen, type Q, type Line } from './chesslogic';
 import { parsePgn, startingPosition } from 'chessops/pgn';
 import { parseSan } from 'chessops/san';
@@ -17,7 +19,10 @@ type Base = { id: string; gameUrl: string; lichessRating: number; startFen: stri
 type FollowEx = Base & { type: 'follow'; line: Line; questions: Q[]; daily?: string };
 type BranchEx = Base & { type: 'branch'; main: Line; side: Line; branchPly: number; questions: Q[] };
 type RecallEx = Base & { type: 'recall' };
-type Ex = FollowEx | BranchEx | RecallEx;
+// moves: [uci, san, centipawns for the side to move, win-chance loss vs best]
+type CopEx = Base & { type: 'cop'; label: 'calculate' | 'play'; checks: number; captures: number; moves: [string, string, number, number][] };
+type Ex = FollowEx | BranchEx | RecallEx | CopEx;
+const COP = copData as unknown as CopEx[];
 
 const DB = data as unknown as { follow: FollowEx[]; branch: BranchEx[]; recall: RecallEx[] };
 
@@ -51,7 +56,7 @@ const cg: Api = Chessground($('#board'), {
 
 function showFen(fen: string, orientation: Color, lastMove?: [Key, Key]) {
   onSquare = null;
-  cg.set({ fen, orientation, lastMove, check: false });
+  cg.set({ fen, orientation, lastMove, check: false, movable: { color: undefined, dests: new Map() }, draggable: { enabled: false }, selectable: { enabled: false } });
   cg.setAutoShapes([]);
 }
 function blankBoard(orientation: Color, click: (k: Key) => void) {
@@ -114,6 +119,7 @@ function go(view: string) {
   if (view === 'follow') runLines(pick(DB.follow));
   else if (view === 'branch') runLines(pick(DB.branch));
   else if (view === 'recall') runRecall(pick(DB.recall));
+  else if (view === 'cop') runCop(pick(COP));
   else if (view === 'daily') runDaily();
   else runProfile();
 }
@@ -295,6 +301,83 @@ function runRecall(ex: RecallEx) {
   }
 }
 
+// ---------- calculate or play? ----------
+const pawns = (cp: number) => Math.abs(cp) >= 9000
+  ? (cp > 0 ? `mate in ${10000 - cp}` : `you get mated in ${10000 + cp}`)
+  : `${cp >= 0 ? '+' : '−'}${(Math.abs(cp) / 100).toFixed(1)}`;
+// "gives +1.2", "forces mate in 3", "allows mate in 2"
+const gives = (cp: number) => cp >= 9000 ? `forces mate in ${10000 - cp}` : cp <= -9000 ? `allows mate in ${10000 + cp}` : `gives ${pawns(cp)}`;
+function runCop(ex: CopEx) {
+  showFen(ex.startFen, ex.turn);
+  note.textContent = `${toMove(ex.turn)} · you are ${ex.turn}`;
+  const t0 = Date.now();
+  h(`<h2>Calculate or play?</h2>
+    <p class="meta">Exercise rating ${ex.rating}${isRated() ? '' : ' · training mode'} · ${toMove(ex.turn)}</p>
+    <p class="instr">It's your move in a real game. Does this position call for <b>concrete calculation</b>, or is it a position for a <b>normal move</b> and a quick safety check?</p>
+    <div class="choices big2"><button data-c="calculate">Calculate</button><button data-c="play">Play</button></div>
+    <p class="hint">Decide fast, the way you would at the board. You'll play a move next.</p>`);
+  panel.querySelectorAll<HTMLButtonElement>('.choices button').forEach(b => (b.onclick = () => chosen(b.dataset.c as CopEx['label'])));
+
+  function chosen(choice: CopEx['label']) {
+    const decideSecs = Math.round((Date.now() - t0) / 1000);
+    const okChoice = choice === ex.label;
+    const why = ex.label === 'calculate'
+      ? 'This is a critical moment: one move is far better than everything else.'
+      : 'This is a quiet position: several moves are about equally good.';
+    h(`<h2>Calculate or play?</h2>
+      <p class="meta">${toMove(ex.turn)} · decided in ${decideSecs} s</p>
+      <p class="${okChoice ? 'ok' : 'bad'}">${okChoice ? 'Right.' : 'Not this time.'}</p>
+      <p class="instr">${why}</p>
+      <p class="q">Now play your move on the board.</p>
+      <p class="hint">${ex.label === 'calculate' ? 'Find the move that makes the difference.' : 'Any sound move is fine. Just check it doesn\'t hang anything.'}</p>`);
+    note.textContent = 'Your move: drag or click a piece';
+    const pos = posFromFen(ex.startFen);
+    cg.set({
+      movable: { free: false, color: ex.turn, dests: chessgroundDests(pos), showDests: true,
+        events: { after: (orig: Key, dest: Key) => moved(orig, dest, okChoice) } },
+      draggable: { enabled: true }, selectable: { enabled: true }, turnColor: ex.turn,
+    });
+  }
+
+  function moved(orig: Key, dest: Key, okChoice: boolean) {
+    cg.set({ movable: { color: undefined, dests: new Map() }, draggable: { enabled: false }, selectable: { enabled: false } });
+    const pos = posFromFen(ex.startFen);
+    const promo = pos.board.get(['a','b','c','d','e','f','g','h'].indexOf(orig[0]) + 8 * (+orig[1] - 1))?.role === 'pawn' && (dest[1] === '8' || dest[1] === '1') ? 'q' : '';
+    const uci = orig + dest + promo;
+    const mine = ex.moves.find(m => m[0] === uci) ?? ex.moves.find(m => m[0].startsWith(orig + dest));
+    const best = ex.moves[0];
+    const okMove = !!mine && mine[3] <= 6;
+    const score = ((okChoice ? 1 : 0) + (okMove ? 1 : 0)) / 2;
+    const delta = record(ex, score);
+    const arrows: DrawShape[] = [{ orig: best[0].slice(0, 2) as Key, dest: best[0].slice(2, 4) as Key, brush: 'blue' }];
+    if (mine && mine[0] !== best[0]) arrows.push({ orig, dest, brush: okMove ? 'green' : 'red' });
+    cg.setAutoShapes(arrows);
+    const good = ex.moves.filter(m => m[3] <= 4);
+    let story: string;
+    if (ex.label === 'calculate') {
+      const second = ex.moves[1];
+      story = `<b>Critical moment.</b> ${esc(best[1])} is the move (${best[2] >= 9000 ? pawns(best[2]) : pawns(best[2]) + ' for you'}). The next best, ${esc(second[1])}, ${second[2] <= -9000 ? gives(second[2]) : 'only ' + gives(second[2])}.`;
+    } else {
+      story = `<b>Quiet position.</b> ${good.length} moves are within a few tenths of a pawn of the best: ${good.slice(0, 6).map(m => esc(m[1])).join(', ')}${good.length > 6 ? '…' : ''}. A normal move and a safety check were enough; long calculation here mostly burns clock time.`;
+    }
+    const yours = mine
+      ? (okMove ? `Your ${esc(mine[1])} is ${mine[0] === best[0] ? 'the best move' : 'a good move'} (${pawns(mine[2])}).`
+                : `Your ${esc(mine[1])} ${gives(mine[2])}${ex.label === 'play' ? ': even in a quiet position, the safety check matters.' : '.'}`)
+      : 'That move wasn\'t in the engine\'s list.';
+    h(`<h2>Calculate or play?</h2>
+      <div class="result"><div class="big">${(okChoice ? 1 : 0) + (okMove ? 1 : 0)} / 2</div>
+      <div>${okChoice ? 'Right call' : 'Wrong call'} · ${okMove ? 'good move' : 'missed it'}</div>
+      <div>${isRated() ? `Rating ${delta >= 0 ? '+' : ''}${delta} → <b>${store.rating}</b>` : 'Training: switch to Rated to count it'}</div></div>
+      <p class="instr">${story}</p>
+      <p class="instr">${yours}</p>
+      <p class="hint">Calculation triggers here: ${ex.checks} checking move${ex.checks === 1 ? '' : 's'} and ${ex.captures} capture${ex.captures === 1 ? '' : 's'} available. Blue arrow: the engine's best move.</p>
+      <p class="meta">Labelled by Stockfish. From <a href="${ex.gameUrl}" target="_blank" rel="noopener">this Lichess game</a>.</p>
+      <button class="primary" id="again">Next position</button>`);
+    note.textContent = '';
+    $('#again').onclick = () => go('cop');
+  }
+}
+
 // ---------- daily challenge (Lichess daily puzzle) ----------
 async function runDaily() {
   const today = new Date().toLocaleDateString('en-CA');
@@ -348,7 +431,8 @@ function runProfile() {
     <div class="result"><div class="big">${store.rating}</div><div>${store.ratedCount} rated exercise${store.ratedCount === 1 ? '' : 's'}${store.ratedCount < 20 ? ' · provisional until 20' : ''}</div></div>
     <table><tr><th>Follow the moves</th><td>${by('follow')}</td></tr>
     <tr><th>Branches</th><td>${by('branch')}</td></tr>
-    <tr><th>Rebuild the position</th><td>${by('recall')}</td></tr></table>
+    <tr><th>Rebuild the position</th><td>${by('recall')}</td></tr>
+    <tr><th>Calculate or play?</th><td>${by('cop')}</td></tr></table>
     <h3>Recent rated results</h3>
     ${rated.length ? `<table>${rated.slice(0, 10).map(r => `<tr><td>${new Date(r.t).toLocaleDateString()}</td><td>${r.type}</td><td>${Math.round(r.score * 100)}%</td><td>${r.delta >= 0 ? '+' : ''}${r.delta}</td></tr>`).join('')}</table>` : '<p class="meta">Switch to Rated mode to start a rating.</p>'}
     <p class="meta">Progress is saved in this browser only (prototype).</p>

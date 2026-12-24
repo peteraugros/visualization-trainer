@@ -5,17 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%E2%99%9E%3C/text%3E%3C/svg%3E" />
   <title>Visualization Trainer (prototype)</title>
-  <meta name="claude:search" content="A chess visualization and calculation trainer. You study a position, read a sequence of moves or two branching lines without the board moving, then answer questions about the final position by clicking squares; another mode has you rebuild a position from memory. It has a rating, training and rated modes, and a daily challenge, like a puzzle trainer for blindfold chess." />
+  <meta name="claude:search" content="A chess visualization and calculation trainer. You study a position, read a sequence of moves or two branching lines without the board moving, then answer questions about the final position by clicking squares; another mode has you rebuild a position from memory, and another asks whether a real game position calls for calculation or a normal move. It has a rating, training and rated modes, and a daily challenge, like a puzzle trainer for blindfold chess." />
 </head>
 <body>
   <header>
     <div class="brand">Visualization Trainer <span class="tag">prototype</span></div>
     <nav id="nav">
-      <button data-view="daily">Daily challenge</button>
-      <button data-view="follow">Follow the moves</button>
+      <button data-view="daily">Daily</button>
+      <button data-view="follow">Follow</button>
       <button data-view="branch">Branches</button>
-      <button data-view="recall">Rebuild the position</button>
-      <button data-view="profile">My progress</button>
+      <button data-view="recall">Rebuild</button>
+      <button data-view="cop">Calculate or play?</button>
+      <button data-view="profile">Progress</button>
     </nav>
     <div class="right">
       <div class="seg" id="mode">
