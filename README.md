@@ -9,7 +9,7 @@ Chess visualization and calculation training: follow moves without the board mov
 
 The board and rules come from Lichess's chessground and chessops (GPL-3.0). `src/chesslogic.ts` holds the shared logic, including a small forced-mate solver that checks every branch side line.
 
-## Chess Visualization Course import (book content arrives 2027-01-04)
+## Book import tools
 
 - `python3 scripts/extract-cvc.py <book.pdf> <raw.json>` reads the book PDF with PyMuPDF:
   - diagrams are decoded from the Chess Alpha font by glyph position, so dropped spaces don't matter;
@@ -18,4 +18,4 @@ The board and rules come from Lichess's chessground and chessops (GPL-3.0). `src
 - `npx tsx scripts/import-cvc.ts <raw.json> <out.json>` checks each exercise with chessops:
   - it finds the move sequence in the prompt (the longest legal run, whatever the phrasing) and replays it from the diagram;
   - it compares the result with the answer key's diagram, after playing the answer's own moves for "how does White mate" questions.
-- The extracted content lives in `content-private/`, which git ignores. Book 1: 790 of 800 exercises verified, 217 with solution moves.
+- Extracted book content lives in `content-private/`, which git ignores and is never published from this repo.
