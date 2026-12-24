@@ -4,7 +4,7 @@ import data from './exercises.json';
 import copData from './cop.json';
 import book from '@cvc-book';
 import { formatLine, finalQuestions, playLine, posFromFen, type Q, type Line } from './chesslogic';
-import { analyse, warmEngine, winPct } from './engine';
+import { analyse, warmEngine, winPct, type Eval } from './engine';
 
 type Base = { id: string; gameUrl: string; lichessRating: number; startFen: string; turn: Color; pieces: number; rating: number };
 type FollowEx = Base & { type: 'follow'; line: Line; questions: Q[]; daily?: string };
@@ -476,11 +476,12 @@ function runCop(ex: CopEx) {
         const before = await analyse(fen, 700);
         if (!alive()) return;
         let ok = false;
+        let ae: Eval | null = null;
         if (before) {
           const after = playUci(fen, u);
           if (after.mate) ok = true;
           else {
-            const ae = await analyse(after.fen, 700);
+            ae = await analyse(after.fen, 700);
             if (!alive()) return;
             const mine = ae ? -ae.cp : before.cp;
             ok = winPct(before.cp) - winPct(mine) <= 8;
@@ -492,16 +493,21 @@ function runCop(ex: CopEx) {
         const bestU = onLine ? line[played] : before?.best;
         if (!bestU) { apply(u); userMoves++; onLine = false; return opponent(); } // no engine and off the line
         tries++; misses++;
+        msg('Working out why…', 'hint');
+        const why = await whyWrong(fen, u, before, ae);
+        if (!alive()) return;
         cg.set({ fen, lastMove: undefined });
         cg.setAutoShapes([{ orig: o, dest: d, brush: 'red' }]);
         if (tries >= 2) {
           cg.setAutoShapes([{ orig: o, dest: d, brush: 'red' }, { orig: bestU.slice(0, 2) as Key, dest: bestU.slice(2, 4) as Key, brush: 'blue' }]);
-          msg(`The move was <b>${esc(sanOf(fen, bestU))}</b>.`, 'bad');
-          await sleep(1300);
+          const right = await whyRight(fen, bestU, onLine ? line.slice(played) : []);
+          if (!alive()) return;
+          msg(`${why ? why + ' ' : ''}The move was <b>${esc(sanOf(fen, bestU))}</b>. ${right}`, 'bad');
+          await sleep(4500);
           if (!alive()) return;
           apply(bestU); userMoves++; return opponent();
         }
-        msg(`${esc(sanOf(fen, u))} lets it slip. Try again.`, 'bad');
+        msg(`${esc(sanOf(fen, u))} lets it slip. ${why ? why + ' ' : ''}Try again.`, 'bad');
         enable();
       }
     }
@@ -522,12 +528,13 @@ function runCop(ex: CopEx) {
     const points = (okChoice ? 1 : 0) + (okMove ? 1 : 0) + finishScore;
     const outOf = follow ? 3 : 2;
     const delta = record(ex, points / outOf);
+    let copArrows: DrawShape[] = [];
     if (follow) {
       cg.setAutoShapes([]);
     } else {
-      const arrows: DrawShape[] = [{ orig: best[0].slice(0, 2) as Key, dest: best[0].slice(2, 4) as Key, brush: 'blue' }];
-      if (mine && mine[0] !== best[0]) arrows.push({ orig, dest, brush: okMove ? 'green' : 'red' });
-      cg.setAutoShapes(arrows);
+      copArrows = [{ orig: best[0].slice(0, 2) as Key, dest: best[0].slice(2, 4) as Key, brush: 'blue' }];
+      if (mine && mine[0] !== best[0]) copArrows.push({ orig, dest, brush: okMove ? 'green' : 'red' });
+      cg.setAutoShapes(copArrows);
     }
     const good = ex.moves.filter(m => m[3] <= 4);
     let story: string;
@@ -553,20 +560,136 @@ function runCop(ex: CopEx) {
       finishTxt = `<p class="instr"><b>The sequence:</b> ${esc(formatLine(follow.sans, ex.turn))}, ${result}.
         ${follow.misses === 0 ? 'You played it through without a slip.' : `You needed ${follow.misses} correction${follow.misses === 1 ? '' : 's'} along the way.`}</p>`;
     }
+    // Lines to click through on the result: the sequence as played, and the prepared
+    // engine line when it went differently; for a single move, yours and the best.
+    const stepLines: [string, Line][] = [];
+    const addLine = (name: string, sans: string[]) => { const L = lineFromSans(ex.startFen, sans); if (L && L.san.length) stepLines.push([name, L]); };
+    if (follow) {
+      addLine('Your sequence', follow.sans);
+      if (ex.line && ex.line.san.join(' ') !== follow.sans.join(' ')) addLine('The prepared line', ex.line.san);
+    } else {
+      if (mine) addLine('Your move', [mine[1]]);
+      if (!mine || mine[0] !== best[0]) addLine('Best move', [best[1]]);
+    }
     h(`<h2>Calculate or play?</h2>
       <div class="result"><div class="big">${points % 1 ? points.toFixed(1) : points} / ${outOf}</div>
       <div>${okChoice ? 'Right call' : 'Wrong call'} · ${okMove ? 'good move' : 'missed it'}${follow ? ` · ${follow.misses === 0 ? 'finished cleanly' : 'finished with help'}` : ''}</div>
       <div>${ratingLine(delta, 'Training: switch to Rated to count it')}</div></div>
       <p class="instr">${story}</p>
       <p class="instr">${yours}</p>
+      ${mine && !okMove ? '<p class="instr why" id="why"><span class="hint">Working out why…</span></p>' : ''}
       ${finishTxt}
       <p class="hint">Calculation triggers here: ${ex.checks} checking move${ex.checks === 1 ? '' : 's'} and ${ex.captures} capture${ex.captures === 1 ? '' : 's'} available.${follow ? '' : ' Blue arrow: the engine\'s best move.'}</p>
+      ${stepLines.length ? `<div class="replay">${stepLines.map(([n], j) => `<button data-l="${j}"${j === 0 ? ' class="on"' : ''}>${esc(n)}</button>`).join('')}</div>
+      <div class="stepper"><button id="first" title="Start">⏮</button><button id="prev" title="Back (←)">◀</button><span id="mv"></span><button id="nxt" title="Forward (→)">▶</button><button id="last" title="End">⏭</button></div>` : ''}
       <p class="meta">Labelled by Stockfish. From <a href="${ex.gameUrl}" target="_blank" rel="noopener">this Lichess game</a>.</p>
       <button class="primary" id="again">Next position</button>${retryBtn}`);
     note.textContent = '';
+    if (stepLines.length) stepThrough(ex.startFen, stepLines, follow ? [] : copArrows);
+    if (mine && !okMove) {
+      const before = { cp: best[2], mate: best[2] >= 9000 ? 10000 - best[2] : null };
+      const afterFen = playUci(ex.startFen, mine[0]).fen;
+      void (async () => {
+        const ae = posFromFen(afterFen).isEnd() ? null : await analyse(afterFen, 800);
+        const el = document.getElementById('why'); if (!el) return;
+        const why = await whyWrong(ex.startFen, mine[0], before, ae);
+        if (why) el.innerHTML = `<b>Why:</b> ${why}`; else el.remove();
+      })();
+    }
     $('#again').onclick = () => go('cop');
     $('#retry').onclick = () => retry(() => runCop(ex));
   }
+}
+
+// Play a line from fen: the given moves first, then the engine's best, up to n plies.
+async function playOut(fen: string, first: string, n: number, given: string[] = []) {
+  const sans: string[] = [];
+  let cur = fen; let next: string | undefined = first; let mate = false;
+  for (let k = 0; k < n && next; k++) {
+    if (!posFromFen(cur).isLegal(next)) break;
+    const r = playUci(cur, next);
+    sans.push(r.san); cur = r.fen;
+    if (r.mate) { mate = true; break; }
+    next = given[k + 1] ?? (k + 1 < n ? (await analyse(cur, 300))?.best : undefined);
+  }
+  return { sans, endFen: cur, mate };
+}
+
+// Why a move is a mistake: what the punishing line does (mate, material), else how
+// much of the position it throws away. Empty if the engine isn't available.
+async function whyWrong(fen: string, uci: string, before: { cp: number; mate: number | null } | null, ae: Eval | null): Promise<string> {
+  if (!ae || !ae.best) return '';
+  const me = posFromFen(fen).turn;
+  const mySan = esc(sanOf(fen, uci));
+  const after = playUci(fen, uci);
+  const out = await playOut(after.fen, ae.best, 6);
+  const line = esc(out.sans.join(' '));
+  const mine = -ae.cp;
+  const range = before ? ` (${pawns(before.cp)} to ${pawns(mine)})` : '';
+  if (ae.mate !== null && ae.mate > 0) return `After ${mySan}, your opponent has a forced mate: ${line}${out.mate ? '' : '…'}`;
+  if (before && before.mate !== null && before.mate > 0) return `You had a forced mate in ${before.mate}, and ${mySan} lets it go${range}.`;
+  const lost = materialFor(fen, me) - materialFor(out.endFen, me);
+  if (lost >= 1) return `After ${mySan}, ${line} leaves you ${lost} point${lost === 1 ? '' : 's'} of material down${range}.`;
+  if (before && before.cp > 100 && mine < -100) return `${mySan} hands over the game: after ${line}, your opponent is on top${range}.`;
+  if (before && before.cp - mine >= 100) return `${mySan} lets most of your advantage go${range}. Look for something more forcing.`;
+  return `After ${mySan}, the best answer is ${line}${range}.`;
+}
+
+// What the right move achieves, shown with it after a second miss.
+async function whyRight(fen: string, uci: string, given: string[] = []): Promise<string> {
+  const me = posFromFen(fen).turn;
+  const out = await playOut(fen, uci, 6, given);
+  const line = esc(out.sans.join(' '));
+  if (out.mate && posFromFen(out.endFen).turn !== me) return `It forces mate: ${line}.`;
+  const won = materialFor(out.endFen, me) - materialFor(fen, me);
+  if (won >= 1) return `It wins ${won} point${won === 1 ? '' : 's'} of material: ${line}.`;
+  return `It keeps the pressure: ${line}.`;
+}
+
+// A line from SAN moves played from a position (null if any move is illegal there).
+function lineFromSans(fen: string, sans: string[]): Line | null {
+  const pos = posFromFen(fen);
+  const L: Line = { san: [], uci: [], fens: [] };
+  for (const s of sans) {
+    const u = pos.playSan(s); if (!u) return null;
+    L.uci.push(u); L.san.push(s); L.fens.push(pos.fen());
+  }
+  return L;
+}
+// Click (or arrow-key) through finished lines on the board. Every line starts from
+// startFen. Opens at the end of the first line, where the result arrows are shown.
+function stepThrough(startFen: string, lines: [string, Line][], endArrows: DrawShape[]) {
+  const startTurn = posFromFen(startFen).turn;
+  let [name, L] = lines[0];
+  let ply = L.san.length - 1;
+  const show = () => {
+    const mv = document.getElementById('mv'); if (!mv) return;
+    const fen = ply < 0 ? startFen : L.fens[ply];
+    const u = ply < 0 ? undefined : L.uci[ply];
+    const pos = posFromFen(fen);
+    cg.set({ fen, lastMove: u ? [u.slice(0, 2) as Key, u.slice(2, 4) as Key] : undefined, check: pos.isCheck() ? pos.turn : false });
+    cg.setAutoShapes(L === lines[0][1] && ply === L.san.length - 1 ? endArrows : []);
+    mv.textContent = ply < 0 ? 'Start' : `${formatLine([L.san[ply]], startTurn, ply)}  (${ply + 1}/${L.san.length})`;
+    note.textContent = `${name}: ${ply < 0 ? 'starting position' : `move ${ply + 1} of ${L.san.length}`}`;
+  };
+  const go = (p: number) => { ply = Math.max(-1, Math.min(L.san.length - 1, p)); show(); };
+  $('#first').onclick = () => go(-1);
+  $('#prev').onclick = () => go(ply - 1);
+  $('#nxt').onclick = () => go(ply + 1);
+  $('#last').onclick = () => go(L.san.length - 1);
+  panel.querySelectorAll<HTMLButtonElement>('.replay button').forEach(b => (b.onclick = () => {
+    [name, L] = lines[+b.dataset.l!];
+    panel.querySelectorAll('.replay button').forEach(x => x.classList.toggle('on', x === b));
+    go(-1);
+  }));
+  const key = (e: KeyboardEvent) => {
+    if (!document.getElementById('mv')) return document.removeEventListener('keydown', key);
+    if ((e.target as HTMLElement).closest('input, textarea')) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); go(ply - 1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); go(ply + 1); }
+  };
+  document.addEventListener('keydown', key);
+  show();
 }
 
 type CopSummary = { okChoice: boolean; okMove: boolean; mine: CopEx['moves'][number] | undefined; best: CopEx['moves'][number]; orig: Key; dest: Key };
