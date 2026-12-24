@@ -13,7 +13,9 @@ import book from '@cvc-book';
 import { chessgroundDests } from 'chessops/compat';
 import { formatLine, finalQuestions, playLine, posFromFen, type Q, type Line } from './chesslogic';
 import { parsePgn, startingPosition } from 'chessops/pgn';
-import { parseSan } from 'chessops/san';
+import { parseSan, makeSan } from 'chessops/san';
+import { parseUci } from 'chessops/util';
+import { analyse, warmEngine, winPct } from './engine';
 import { makeFen } from 'chessops/fen';
 
 type Base = { id: string; gameUrl: string; lichessRating: number; startFen: string; turn: Color; pieces: number; rating: number };
@@ -21,9 +23,18 @@ type FollowEx = Base & { type: 'follow'; line: Line; questions: Q[]; daily?: str
 type BranchEx = Base & { type: 'branch'; main: Line; side: Line; branchPly: number; questions: Q[] };
 type RecallEx = Base & { type: 'recall' };
 // moves: [uci, san, centipawns for the side to move, win-chance loss vs best]
-type CopEx = Base & { type: 'cop'; label: 'calculate' | 'play'; kind?: 'attack' | 'defend' | 'quiet'; checks: number; captures: number; moves: [string, string, number, number][] };
+type CopEx = Base & { type: 'cop'; label: 'calculate' | 'play'; kind?: 'attack' | 'defend' | 'quiet'; checks: number; captures: number; moves: [string, string, number, number][]; line?: { uci: string[]; san: string[] } };
 type Ex = FollowEx | BranchEx | RecallEx | CopEx;
 const COP = copData as unknown as CopEx[];
+// Quiet positions were all built with one rating, so rated picks could never
+// tell them apart. Rate them by how tempting they are to over-calculate: the
+// more checks and captures on offer, the harder it is to just play.
+for (const e of COP) {
+  if (e.kind === 'quiet') {
+    const lr = (e as unknown as { lichessRating?: number }).lichessRating ?? 1500;
+    e.rating = Math.round(Math.max(800, Math.min(1750, 950 + 45 * (e.checks + e.captures) + 0.15 * (lr - 1500))));
+  }
+}
 
 const DB = data as unknown as { follow: FollowEx[]; branch: BranchEx[]; recall: RecallEx[] };
 
@@ -116,6 +127,27 @@ function pick<T extends Ex>(pool: T[]): T {
   return cands[Math.floor(Math.random() * cands.length)];
 }
 
+// Calculate or Play: decide the answer first, then pick by rating within that
+// kind. The odds lean gently toward whichever answer has come up less in the
+// last eight, so long runs are rare but the next answer is never certain
+// (always between 20% and 80%).
+const copRecent: CopEx['label'][] = [];
+function pickCop(): CopEx {
+  const recent = copRecent.slice(-8);
+  const lean = recent.reduce((a, l) => a + (l === 'calculate' ? 1 : -1), 0); // positive: calculate has been more common
+  const pPlay = Math.max(0.2, Math.min(0.8, 0.5 + 0.075 * lean));
+  const label: CopEx['label'] = Math.random() < pPlay ? 'play' : 'calculate';
+  let pool = COP.filter(e => e.label === label);
+  if (label === 'calculate') {
+    const kind = Math.random() < 0.5 ? 'attack' : 'defend';
+    const k = pool.filter(e => e.kind === kind);
+    if (k.length) pool = k;
+  }
+  const ex = pick(pool);
+  copRecent.push(ex.label);
+  return ex;
+}
+
 // ---------- header ----------
 function renderHeader() {
   if (!HAS_CVC) store.source = 'lichess';
@@ -148,7 +180,7 @@ function go(view: string) {
   if (view === 'follow') runLines(pick(DB.follow));
   else if (view === 'branch') runLines(pick(DB.branch));
   else if (view === 'recall') runRecall(pick(DB.recall));
-  else if (view === 'cop') runCop(pick(COP));
+  else if (view === 'cop') runCop(pickCop());
   else if (view === 'daily') runDaily();
   else if (view === 'course') runCourse();
   else runProfile();
@@ -340,6 +372,7 @@ const pawns = (cp: number) => Math.abs(cp) >= 9000
 // "gives +1.2", "forces mate in 3", "allows mate in 2"
 const gives = (cp: number) => cp >= 9000 ? `forces mate in ${10000 - cp}` : cp <= -9000 ? `allows mate in ${10000 + cp}` : `gives ${pawns(cp)}`;
 function runCop(ex: CopEx) {
+  if (import.meta.env.DEV) (window as unknown as { __vtCop?: CopEx }).__vtCop = ex; // automated browser tests (dev server only)
   showFen(ex.startFen, ex.turn);
   note.textContent = `${toMove(ex.turn)} · you are ${ex.turn}`;
   const t0 = Date.now();
@@ -373,17 +406,151 @@ function runCop(ex: CopEx) {
 
   function moved(orig: Key, dest: Key, okChoice: boolean) {
     cg.set({ movable: { color: undefined, dests: new Map() }, draggable: { enabled: false }, selectable: { enabled: false } });
-    const pos = posFromFen(ex.startFen);
-    const promo = pos.board.get(['a','b','c','d','e','f','g','h'].indexOf(orig[0]) + 8 * (+orig[1] - 1))?.role === 'pawn' && (dest[1] === '8' || dest[1] === '1') ? 'q' : '';
-    const uci = orig + dest + promo;
+    const uci = uciFrom(ex.startFen, orig, dest);
     const mine = ex.moves.find(m => m[0] === uci) ?? ex.moves.find(m => m[0].startsWith(orig + dest));
     const best = ex.moves[0];
     const okMove = !!mine && mine[3] <= 6;
-    const score = ((okChoice ? 1 : 0) + (okMove ? 1 : 0)) / 2;
-    const delta = record(ex, score);
-    const arrows: DrawShape[] = [{ orig: best[0].slice(0, 2) as Key, dest: best[0].slice(2, 4) as Key, brush: 'blue' }];
-    if (mine && mine[0] !== best[0]) arrows.push({ orig, dest, brush: okMove ? 'green' : 'red' });
-    cg.setAutoShapes(arrows);
+    const sum: CopSummary = { okChoice, okMove, mine, best, orig, dest };
+    // Critical positions: play the rest of the combination (or the defence) out.
+    if (ex.label === 'calculate' && ex.line && ex.line.uci.length >= 3) return finishIt(sum, uci);
+    report(sum, null);
+  }
+
+  // ---- follow-through: the player finishes the sequence on the board ----
+  function finishIt(sum: CopSummary, firstUci: string) {
+    const line = ex.line!.uci;
+    const target = Math.ceil(line.length / 2);   // the player's moves in the prepared line
+    let fen = ex.startFen;
+    const sans: string[] = [];
+    let played = 0, userMoves = 0, misses = 0, onLine = true;
+    const opp: Color = ex.turn === 'white' ? 'black' : 'white';
+    warmEngine();
+    h(`<h2>Finish it</h2>
+      <p class="meta">${toMove(ex.turn)}${modeTag()}</p>
+      <p class="${sum.okChoice ? 'ok' : 'bad'}">${sum.okChoice ? 'Right call.' : 'Not this time: this position needed calculation.'}
+        ${sum.okMove ? ` ${esc(sanOf(ex.startFen, firstUci))} is right.` : ` The move was ${esc(sum.best[1])}.`}</p>
+      <p class="instr">Now play the ${ex.kind === 'defend' ? 'defence' : 'combination'} through to the end. Your opponent answers with the best replies.</p>
+      <div class="ftmoves" id="ft-moves"></div>
+      <p id="ft-msg" class="q"></p>`);
+    const alive = () => !!document.getElementById('ft-msg');
+    const msg = (t: string, cls = 'q') => { const el = document.getElementById('ft-msg'); if (el) { el.className = cls; el.innerHTML = t; } };
+    const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+    function apply(u: string) {
+      const r = playUci(fen, u);
+      fen = r.fen; sans.push(r.san); played++;
+      const turn = posFromFen(fen).turn;
+      cg.set({ fen, lastMove: [u.slice(0, 2) as Key, u.slice(2, 4) as Key], turnColor: turn, check: r.check ? turn : false,
+        movable: { color: undefined, dests: new Map() } });
+      cg.setAutoShapes([]);
+      const el = document.getElementById('ft-moves'); if (el) el.textContent = formatLine(sans, ex.turn);
+    }
+
+    apply(sum.okMove ? firstUci : line[0]);
+    userMoves = 1;
+    onLine = (sum.okMove ? firstUci : line[0]) === line[0];
+    void opponent();
+
+    async function opponent() {
+      if (!alive()) return;
+      if (posFromFen(fen).isEnd()) return done();
+      msg('Your opponent is thinking…', 'hint');
+      let reply = onLine ? line[played] : undefined;
+      if (!reply) {
+        const e = await analyse(fen, 600);
+        if (!alive()) return;
+        if (!e || !e.best) return done();
+        reply = e.best;
+      }
+      await sleep(450);
+      if (!alive()) return;
+      apply(reply);
+      void userTurn();
+    }
+
+    async function userTurn() {
+      if (!alive()) return;
+      const pos = posFromFen(fen);
+      if (pos.isEnd()) return done();
+      if (userMoves >= target) {
+        if (onLine && played >= line.length) return done();
+        if (userMoves >= target + 3) return done();
+        if (!onLine) {
+          const e = await analyse(fen, 500);
+          if (!alive()) return;
+          if (!e || !e.best || !forcingMove(fen, e.best)) return done();
+        }
+      }
+      let tries = 0;
+      const enable = () => {
+        cg.set({ fen, turnColor: ex.turn, movable: { color: ex.turn, dests: chessgroundDests(posFromFen(fen)), showDests: true,
+          events: { after: (o: Key, d: Key) => void onMove(o, d) } }, draggable: { enabled: true }, selectable: { enabled: true } });
+        note.textContent = 'Your move';
+      };
+      msg(`Your move.${userMoves >= target ? ' Keep going while it is still forcing.' : ''}`);
+      enable();
+
+      async function onMove(o: Key, d: Key) {
+        cg.set({ movable: { color: undefined, dests: new Map() } });
+        const u = uciFrom(fen, o, d);
+        if (onLine && u === line[played]) { apply(u); userMoves++; msg('Good.', 'ok'); return opponent(); }
+        msg('Checking your move…', 'hint');
+        const before = await analyse(fen, 700);
+        if (!alive()) return;
+        let ok = false;
+        if (before) {
+          const after = playUci(fen, u);
+          if (after.mate) ok = true;
+          else {
+            const ae = await analyse(after.fen, 700);
+            if (!alive()) return;
+            const mine = ae ? -ae.cp : before.cp;
+            ok = winPct(before.cp) - winPct(mine) <= 8;
+            // A forced mate must stay a forced mate.
+            if (before.mate !== null && before.mate > 0 && !(ae && ae.mate !== null && ae.mate < 0)) ok = false;
+          }
+        }
+        if (ok) { apply(u); userMoves++; onLine = false; msg('Good, that works too.', 'ok'); return opponent(); }
+        const bestU = onLine ? line[played] : before?.best;
+        if (!bestU) { apply(u); userMoves++; onLine = false; return opponent(); } // no engine and off the line
+        tries++; misses++;
+        cg.set({ fen, lastMove: undefined });
+        cg.setAutoShapes([{ orig: o, dest: d, brush: 'red' }]);
+        if (tries >= 2) {
+          cg.setAutoShapes([{ orig: o, dest: d, brush: 'red' }, { orig: bestU.slice(0, 2) as Key, dest: bestU.slice(2, 4) as Key, brush: 'blue' }]);
+          msg(`The move was <b>${esc(sanOf(fen, bestU))}</b>.`, 'bad');
+          await sleep(1300);
+          if (!alive()) return;
+          apply(bestU); userMoves++; return opponent();
+        }
+        msg(`${esc(sanOf(fen, u))} lets it slip. Try again.`, 'bad');
+        enable();
+      }
+    }
+
+    function done() {
+      if (!alive()) return;
+      report(sum, { sans, misses, endFen: fen });
+    }
+  }
+
+  function report(sum: CopSummary, follow: { sans: string[]; misses: number; endFen: string } | null) {
+    const { okChoice, okMove, mine, best, orig, dest } = sum;
+    // Finishing earns 1 if clean, 0.5 after one correction, 0 once a move had to
+    // be shown. If the first move was missed, the key move was shown to start the
+    // sequence, so the finish is worth at most half.
+    const finishRaw = follow ? (follow.misses === 0 ? 1 : follow.misses === 1 ? 0.5 : 0) : 0;
+    const finishScore = follow && !okMove ? Math.min(finishRaw, 0.5) * (follow.misses === 0 ? 1 : 0) : finishRaw;
+    const points = (okChoice ? 1 : 0) + (okMove ? 1 : 0) + finishScore;
+    const outOf = follow ? 3 : 2;
+    const delta = record(ex, points / outOf);
+    if (follow) {
+      cg.setAutoShapes([]);
+    } else {
+      const arrows: DrawShape[] = [{ orig: best[0].slice(0, 2) as Key, dest: best[0].slice(2, 4) as Key, brush: 'blue' }];
+      if (mine && mine[0] !== best[0]) arrows.push({ orig, dest, brush: okMove ? 'green' : 'red' });
+      cg.setAutoShapes(arrows);
+    }
     const good = ex.moves.filter(m => m[3] <= 4);
     let story: string;
     if (ex.kind === 'defend') {
@@ -399,19 +566,56 @@ function runCop(ex: CopEx) {
       ? (okMove ? `Your ${esc(mine[1])} is ${mine[0] === best[0] ? (ex.kind === 'defend' ? 'the only move, well found' : 'the best move') : 'a good move'} (${pawns(mine[2])}).`
                 : `Your ${esc(mine[1])} ${gives(mine[2])}${ex.label === 'play' ? ': even in a quiet position, the safety check matters.' : '.'}`)
       : 'That move wasn\'t in the engine\'s list.';
+    let finishTxt = '';
+    if (follow) {
+      const endPos = posFromFen(follow.endFen);
+      const swing = materialFor(follow.endFen, ex.turn) - materialFor(ex.startFen, ex.turn);
+      const result = endPos.isCheckmate() ? (endPos.turn === ex.turn ? 'and you were mated' : 'ending in checkmate')
+        : swing > 0 ? `winning ${swing} point${swing === 1 ? '' : 's'} of material` : swing < 0 ? `down ${-swing} point${swing === -1 ? '' : 's'} of material` : 'with material level';
+      finishTxt = `<p class="instr"><b>The sequence:</b> ${esc(formatLine(follow.sans, ex.turn))}, ${result}.
+        ${follow.misses === 0 ? 'You played it through without a slip.' : `You needed ${follow.misses} correction${follow.misses === 1 ? '' : 's'} along the way.`}</p>`;
+    }
     h(`<h2>Calculate or play?</h2>
-      <div class="result"><div class="big">${(okChoice ? 1 : 0) + (okMove ? 1 : 0)} / 2</div>
-      <div>${okChoice ? 'Right call' : 'Wrong call'} · ${okMove ? 'good move' : 'missed it'}</div>
+      <div class="result"><div class="big">${points % 1 ? points.toFixed(1) : points} / ${outOf}</div>
+      <div>${okChoice ? 'Right call' : 'Wrong call'} · ${okMove ? 'good move' : 'missed it'}${follow ? ` · ${follow.misses === 0 ? 'finished cleanly' : 'finished with help'}` : ''}</div>
       <div>${ratingLine(delta, 'Training: switch to Rated to count it')}</div></div>
       <p class="instr">${story}</p>
       <p class="instr">${yours}</p>
-      <p class="hint">Calculation triggers here: ${ex.checks} checking move${ex.checks === 1 ? '' : 's'} and ${ex.captures} capture${ex.captures === 1 ? '' : 's'} available. Blue arrow: the engine's best move.</p>
+      ${finishTxt}
+      <p class="hint">Calculation triggers here: ${ex.checks} checking move${ex.checks === 1 ? '' : 's'} and ${ex.captures} capture${ex.captures === 1 ? '' : 's'} available.${follow ? '' : ' Blue arrow: the engine\'s best move.'}</p>
       <p class="meta">Labelled by Stockfish. From <a href="${ex.gameUrl}" target="_blank" rel="noopener">this Lichess game</a>.</p>
       <button class="primary" id="again">Next position</button>${retryBtn}`);
     note.textContent = '';
     $('#again').onclick = () => go('cop');
     $('#retry').onclick = () => retry(() => runCop(ex));
   }
+}
+
+type CopSummary = { okChoice: boolean; okMove: boolean; mine: CopEx['moves'][number] | undefined; best: CopEx['moves'][number]; orig: Key; dest: Key };
+function uciFrom(fen: string, orig: Key, dest: Key) {
+  const pos = posFromFen(fen);
+  const sq = 'abcdefgh'.indexOf(orig[0]) + 8 * (+orig[1] - 1);
+  const promo = pos.board.get(sq)?.role === 'pawn' && (dest[1] === '8' || dest[1] === '1') ? 'q' : '';
+  return orig + dest + promo;
+}
+function playUci(fen: string, uci: string) {
+  const pos = posFromFen(fen); const m = parseUci(uci)!;
+  const san = makeSan(pos, m); pos.play(m);
+  return { fen: makeFen(pos.toSetup()), san, check: pos.isCheck(), mate: pos.isCheckmate() };
+}
+function sanOf(fen: string, uci: string) { try { return makeSan(posFromFen(fen), parseUci(uci)!); } catch { return uci; } }
+function forcingMove(fen: string, uci: string) {
+  const pos = posFromFen(fen); const m = parseUci(uci); if (!m || !('from' in m)) return false;
+  const capture = pos.board.get(m.to) !== undefined || (pos.board.get(m.from)?.role === 'pawn' && (m.from & 7) !== (m.to & 7));
+  const promo = !!m.promotion;
+  pos.play(m);
+  return capture || promo || pos.isCheck();
+}
+function materialFor(fen: string, color: Color) {
+  const V: Record<string, number> = { pawn: 1, knight: 3, bishop: 3, rook: 5, queen: 9, king: 0 };
+  let me = 0, them = 0;
+  for (const [, p] of posFromFen(fen).board) { if (p.color === color) me += V[p.role]; else them += V[p.role]; }
+  return me - them;
 }
 
 // ---------- Chess Visualization Course (only in builds that include the book) ----------

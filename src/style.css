@@ -78,3 +78,5 @@ footer { text-align: center; color: var(--muted); font-size: 13px; padding: 20px
 .chap small { color: var(--muted); white-space: nowrap; }
 details { margin: 8px 0; } summary { cursor: pointer; color: var(--accent); }
 #credit { margin: 0 0 6px; }
+
+.ftmoves { font-weight: 700; font-size: 16px; min-height: 24px; margin: 8px 0; }
