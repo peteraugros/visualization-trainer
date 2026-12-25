@@ -89,7 +89,14 @@ async function atDepth(fen: string, depth: number): Promise<DepthResult> {
 const cop = JSON.parse(readFileSync('src/cop.json', 'utf8')) as { id: string; startFen: string }[];
 const out: Record<string, { fen: string; d: Record<number, DepthResult> }> = existsSync(OUT) ? JSON.parse(readFileSync(OUT, 'utf8')) : {};
 const done = shards > 1 && existsSync(MAIN) ? JSON.parse(readFileSync(MAIN, 'utf8')) : {};
-const jobs: [string, string][] = [...Object.entries(FIXTURES), ...cop.map(e => [e.id, e.startFen] as [string, string])]
+// Fixtures first, then the positions in a fixed shuffled order, so a partial run is a fair sample.
+let seed = 12345;
+const rand = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+const shuffled = cop.map(e => [e.id, e.startFen] as [string, string]).map(j => [rand(), j] as [number, [string, string]]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+// The spec's P1 to P7 come right after C1, C2 and C4.
+const P_IDS = ['10jZz-before', '1098a-before', '1B8Dh-before', '2IsZ8-puzzle', '2LJJA-before', '11upq-before', '263OE-before'];
+const pFirst = [...shuffled.filter(([id]) => P_IDS.includes(id)), ...shuffled.filter(([id]) => !P_IDS.includes(id))];
+const jobs: [string, string][] = [...Object.entries(FIXTURES), ...pFirst]
   .filter(([id], i) => !done[id] && i % shards === shard);
 send('uci');
 send(`setoption name Threads value ${THREADS}`);

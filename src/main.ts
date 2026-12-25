@@ -5,6 +5,7 @@ import copData from './cop.json';
 import book from '@cvc-book';
 import { formatLine, finalQuestions, playLine, posFromFen, type Q, type Line } from './chesslogic';
 import { analyse, warmEngine, winPct, type Eval } from './engine';
+import { callVerdict, LABEL_NAME, type CopLabel } from './explain';
 import { materialChange, lineFromSans, reviewCop, scoreShape, forcingReport, COP_TEST, CLOSE, BLUNDER, headline, onlyMove, firstProblem, whySentence, sequenceResult, type ScoredMove, type Part } from './explain';
 import assessmentData from './assessment.json';
 import * as R from './research';
@@ -17,16 +18,14 @@ type FollowEx = Base & { type: 'follow'; line: Line; cut?: number; questions: Q[
 type BranchEx = Base & { type: 'branch'; main: Line; side: Line; branchPly: number; questions: Q[] };
 type RecallEx = Base & { type: 'recall' };
 // moves: [uci, san, centipawns for the side to move, win-chance loss vs best]
-// label3 (src/labels.ts): calm -> 'play', critical -> 'calculate', sharp -> kept for a later level.
+// label3 (src/labels.ts): calm -> 'play', sharp -> 'sharp', critical -> 'calculate'.
 // pass: points the opponent would gain if you could skip your move (null when in check);
 // threat: the opponent's best move in that case. stable: same label at two search depths.
-type CopEx = Base & { type: 'cop'; label: 'calculate' | 'play'; kind?: 'attack' | 'defend' | 'quiet'; checks: number; captures: number; moves: [string, string, number, number][]; line?: { uci: string[]; san: string[] };
+type CopEx = Base & { type: 'cop'; label: CopLabel; kind?: 'attack' | 'defend' | 'quiet'; checks: number; captures: number; moves: [string, string, number, number][]; line?: { uci: string[]; san: string[] };
   label3?: 'calm' | 'sharp' | 'critical'; pass?: number | null; threat?: string | null; stable?: boolean };
 type Ex = FollowEx | BranchEx | RecallEx | CopEx;
-// Only Calm and Critical positions whose label holds at two depths are used for now;
-// Sharp positions wait for a later level (teaching spec 6.4).
-const COP = (copData as unknown as (CopEx | (Omit<CopEx, 'label'> & { label: 'sharp' }))[])
-  .filter((e): e is CopEx => e.stable !== false && e.label !== 'sharp');
+// Only positions whose label holds at two search depths are used.
+const COP = (copData as unknown as CopEx[]).filter(e => e.stable !== false);
 // Quiet positions were all built with one rating, so rated picks could never
 // tell them apart. Rate them by how tempting they are to over-calculate: the
 // more checks and captures on offer, the harder it is to just play.
@@ -157,10 +156,13 @@ const copRecent: CopEx['label'][] = [];
 function pickCop(): CopEx {
   const forced = FORCE ? COP.find(e => e.id === FORCE) : undefined;
   if (forced) return forced;
-  const recent = copRecent.slice(-8);
-  const lean = recent.reduce((a, l) => a + (l === 'calculate' ? 1 : -1), 0); // positive: calculate has been more common
-  const pPlay = Math.max(0.2, Math.min(0.8, 0.5 + 0.075 * lean));
-  const label: CopEx['label'] = Math.random() < pPlay ? 'play' : 'calculate';
+  // Calm, sharp and critical in roughly equal measure, leaning away from whichever came
+  // up most in the last nine, so the next answer is never certain.
+  const recent = copRecent.slice(-9);
+  const labels = (['play', 'sharp', 'calculate'] as CopLabel[]).filter(l => COP.some(e => e.label === l));
+  const w = labels.map(l => 1 / (1 + recent.filter(x => x === l).length));
+  let r = Math.random() * w.reduce((a, b) => a + b, 0);
+  const label = labels[w.findIndex(x => (r -= x) < 0)] ?? labels[0];
   let pool = COP.filter(e => e.label === label);
   if (label === 'calculate') {
     const kind = Math.random() < 0.5 ? 'attack' : 'defend';
@@ -444,43 +446,49 @@ function runCop(ex: CopEx) {
   const t0 = Date.now();
   h(`<h2>Calculate or play?</h2>
     <p class="meta">Exercise rating ${ex.rating}${modeTag()} · ${toMove(ex.turn)}</p>
-    <p class="instr">It's your move in a real game. Is this a <b>critical</b> moment, where one move matters and you should stop and calculate? Or is it <b>calm</b>, where a good, safe move is enough?</p>
-    <div class="choices big2"><button data-c="calculate">Critical: calculate</button><button data-c="play">Calm: just play</button></div>
+    <p class="instr">It's your move in a real game. How much danger is in this position?</p>
+    <ul class="small scale"><li><b>Calm:</b> nothing is threatened. Play a good, safe move.</li>
+      <li><b>Sharp:</b> danger is here, but several moves deal with it. Calculate to tell the safe moves from the losing ones.</li>
+      <li><b>Critical:</b> one move matters. Calculate until you find it.</li></ul>
+    <div class="choices big3"><button data-c="play">Calm</button><button data-c="sharp">Sharp</button><button data-c="calculate">Critical</button></div>
     <p class="hint">Decide fast, the way you would at the board. You'll play a move next.</p>
     <details class="howto"><summary>How to decide</summary>${copTestHtml}</details>`);
   panel.querySelectorAll<HTMLButtonElement>('.choices button').forEach(b => (b.onclick = () => chosen(b.dataset.c as CopEx['label'])));
 
   function chosen(choice: CopEx['label']) {
     const decideSecs = Math.round((Date.now() - t0) / 1000);
-    const okChoice = choice === ex.label;
+    const verdict = callVerdict(choice, ex.label);
+    const okChoice = verdict.pts === 1;
     const why = ex.label === 'calculate'
       ? 'This is a critical moment: one move is far better than everything else.'
-      : 'This is a calm position: several moves are about equally good, and nothing is threatened.';
+      : ex.label === 'sharp'
+        ? 'This is a sharp position: several moves hold, but many others lose.'
+        : 'This is a calm position: several moves are about equally good, and nothing is threatened.';
     h(`<h2>Calculate or play?</h2>
       <p class="meta">${toMove(ex.turn)} · decided in ${decideSecs} s</p>
-      <p class="${okChoice ? 'ok' : 'bad'}">${okChoice ? 'Right.' : 'Not this time.'}</p>
+      <p class="${verdict.ok ? 'ok' : verdict.ok === null ? '' : 'bad'}">${esc(verdict.text)}</p>
       <p class="instr">${why}</p>
       <p class="small meta">How good each of your moves is (names hidden until you've played):</p>
       ${scoreChart(ex.moves, false)}
       <p class="small">${esc(scoreShape(ex.moves).text)}</p>
       <p class="q">Now play your move on the board.</p>
-      <p class="hint">${ex.label === 'calculate' ? 'Find the move that makes the difference.' : 'Any sound move is fine. Just check it doesn\'t hang anything.'}</p>`);
+      <p class="hint">${ex.label === 'calculate' ? 'Find the move that makes the difference.' : ex.label === 'sharp' ? 'Find a move that holds. Check your opponent\'s forcing replies before you play it.' : 'Any sound move is fine. Just check it doesn\'t hang anything.'}</p>`);
     note.textContent = 'Your move: drag or click a piece';
     const pos = posFromFen(ex.startFen);
     cg.set({
       movable: { free: false, color: ex.turn, dests: pos.dests(), showDests: true,
-        events: { after: (orig: Key, dest: Key) => moved(orig, dest, okChoice) } },
+        events: { after: (orig: Key, dest: Key) => moved(orig, dest, okChoice, choice) } },
       draggable: { enabled: true }, selectable: { enabled: true }, turnColor: ex.turn,
     });
   }
 
-  function moved(orig: Key, dest: Key, okChoice: boolean) {
+  function moved(orig: Key, dest: Key, okChoice: boolean, choice: CopLabel) {
     cg.set({ movable: { color: undefined, dests: new Map() }, draggable: { enabled: false }, selectable: { enabled: false } });
     const uci = uciFrom(ex.startFen, orig, dest);
     const mine = ex.moves.find(m => m[0] === uci) ?? ex.moves.find(m => m[0].startsWith(orig + dest));
     const best = ex.moves[0];
     const okMove = !!mine && mine[3] <= 6;
-    const sum: CopSummary = { okChoice, okMove, mine, best, orig, dest };
+    const sum: CopSummary = { okChoice, okMove, mine, best, orig, dest, choice };
     // Critical positions: play the rest of the combination (or the defence) out.
     if (ex.label === 'calculate' && ex.line && ex.line.uci.length >= 3) return finishIt(sum, uci);
     report(sum, null);
@@ -500,7 +508,7 @@ function runCop(ex: CopEx) {
     const mySan = sanOf(ex.startFen, firstUci);
     h(`<h2>Finish it</h2>
       <p class="meta">${toMove(ex.turn)}${modeTag()}</p>
-      <p id="ft-head">${partsHtml(headline(sum.okChoice, sum.okMove, mySan, sum.best[1]))}</p>
+      <p id="ft-head">${(() => { const v = callVerdict(sum.choice, ex.label); return partsHtml(headline(v.pts === 1 ? true : v.pts ? null : false, sum.okMove, mySan, sum.best[1], v.text)); })()}</p>
       <p class="instr" id="ft-instr">${sum.okMove ? `Now play the ${ex.kind === 'defend' ? 'defence' : 'combination'} through to the end. Your opponent answers with the best replies.` : 'First, see what your move runs into.'}</p>
       <div class="ftmoves" id="ft-moves"></div>
       <p id="ft-msg" class="q"></p>
@@ -653,6 +661,7 @@ function runCop(ex: CopEx) {
 
   function report(sum: CopSummary, fol: { sans: string[]; misses: number; endFen: string; shown: boolean; firstMiss: number; scored: number; wrongStart: string[] | null } | null) {
     const { okChoice, okMove, mine, best, orig, dest } = sum;
+    const verdict = callVerdict(sum.choice, ex.label);
     // A continuation made only of forced moves is not scored (B4).
     const follow = fol && fol.scored === 0 && fol.misses === 0 ? null : fol;
     const blunder = !!mine && !okMove && mine[3] >= BLUNDER; // B3
@@ -661,11 +670,11 @@ function runCop(ex: CopEx) {
     // sequence, so the finish is worth at most half.
     const finishRaw = follow ? (follow.misses === 0 ? 1 : follow.misses === 1 ? 0.5 : 0) : 0;
     const finishScore = follow && !okMove ? Math.min(finishRaw, 0.5) * (follow.misses === 0 ? 1 : 0) : finishRaw;
-    const points = (okChoice ? 1 : 0) + (okMove ? 1 : 0) + finishScore;
+    const points = verdict.pts + (okMove ? 1 : 0) + finishScore;
     const outOf = follow ? 3 : 2;
     const rv0 = reviewCop(okChoice, okMove, follow ? follow.misses : null, !!follow?.shown, blunder);
     const delta = record(ex, points / outOf, false, { assisted: rv0.continuation === 'shown' || rv0.continuation === 'corrected' });
-    R.track('cop', { id: ex.id, label: ex.label, kind: ex.kind ?? null, call_ok: okChoice, first_ok: okMove, continuation: rv0.continuation,
+    R.track('cop', { id: ex.id, label: ex.label, kind: ex.kind ?? null, call: sum.choice, call_pts: verdict.pts, call_ok: okChoice, first_ok: okMove, continuation: rv0.continuation,
       error: rv0.error, first_miss_ply: follow ? follow.firstMiss : null, points, out_of: outOf, retry: retrying });
     // B8: the same arrows on every result: blue for the best move, red or green for yours.
     const copArrows: DrawShape[] = [{ orig: best[0].slice(0, 2) as Key, dest: best[0].slice(2, 4) as Key, brush: 'blue' }];
@@ -678,12 +687,15 @@ function runCop(ex: CopEx) {
     } else if (ex.label === 'calculate') {
       const second = ex.moves[1];
       story = `<b>Critical moment.</b> ${esc(best[1])} is the move (${best[2] >= 9000 ? 'Stockfish: ' + pawns(best[2]) : 'engine evaluation ' + pawns(best[2]) + ' for you'}). The next best, ${esc(second[1])}, ${second[2] <= -9000 ? gives(second[2]) : 'only ' + gives(second[2])}.`;
+    } else if (ex.label === 'sharp') {
+      const holds = ex.moves.filter(m => m[3] <= CLOSE).length, loses = ex.moves.filter(m => m[3] > BLUNDER).length;
+      story = `<b>Sharp position.</b> ${holds} move${holds === 1 ? '' : 's'} keep the balance and ${loses} lose more than ${BLUNDER} points. There is more than one good move, but no time for autopilot: calculate to find a move that holds.`;
     } else {
       story = `<b>Calm position.</b> ${good.length} moves are about as good as the best (see below). A normal move and a safety check were enough; long calculation here mostly burns clock time.`;
     }
     const yours = mine
       ? (okMove ? `Your ${esc(mine[1])} is ${mine[0] === best[0] ? (ex.kind === 'defend' ? 'the only move, well found' : 'the best move') : 'a good move'} (engine evaluation ${pawns(mine[2])}).`
-                : `Your ${esc(mine[1])} ${gives(mine[2])}${ex.label === 'play' ? ': even in a calm position, the safety check matters.' : '.'}`)
+                : `Your ${esc(mine[1])} ${gives(mine[2])}${ex.label === 'play' ? ': even in a calm position, the safety check matters.' : ex.label === 'sharp' ? ': in a sharp position, the losing moves outnumber the safe ones.' : '.'}`)
       : 'That move wasn\'t in the engine\'s list.';
     let finishTxt = '';
     if (fol) {
@@ -710,16 +722,19 @@ function runCop(ex: CopEx) {
     const critical = ex.label === 'calculate';
     const tick = (ok: boolean, t: string) => `<li class="${ok ? 'ok' : 'bad'}">${ok ? '✓' : '✗'} ${t}</li>`;
     const checklist = `<ul class="review">
-      ${tick(okChoice, okChoice ? (critical ? 'Critical position recognized' : 'Calm position recognized') : (critical ? 'Missed that this position needed calculation' : 'Calculated where a normal move was enough'))}
+      ${tick(okChoice, okChoice ? `${LABEL_NAME[ex.label][0].toUpperCase()}${LABEL_NAME[ex.label].slice(1)} position recognized` : `Called it ${LABEL_NAME[sum.choice]}; it was ${LABEL_NAME[ex.label]}${verdict.pts ? ' (half credit: calculating was right)' : ''}`)}
       ${tick(okMove, okMove ? 'Good first move' : 'First move missed')}
       ${follow ? tick(rv.continuation === 'clean', rv.continuation === 'clean' ? 'Continuation played cleanly' : rv.continuation === 'shown' ? 'Continuation: a move had to be shown' : 'Continuation: needed a correction') : ''}
     </ul>`;
     const wrongTxt: Record<string, [string, string]> = {
       // B3: filled in below from the engine's line; never "you thought too much".
       'blunder': [`<span id="blunder"><span class="hint">Working out what ${esc(mine?.[1] ?? '')} gives away…</span></span>`,
-        `Before you play any move, look at your opponent's checks and captures in reply.${!okChoice && critical ? ' Also: this position needed calculation.' : ''}`],
-      'recognition': critical
-        ? ['You treated a critical position as a calm one. A normal move was not enough here; it needed concrete calculation.',
+        `Before you play any move, look at your opponent's checks and captures in reply.${!okChoice && ex.label !== 'play' && sum.choice === 'play' ? ' Also: this position needed calculation.' : ''}`],
+      'recognition': ex.label === 'sharp'
+        ? [sum.choice === 'play' ? 'You treated a sharp position as a calm one. Several moves hold here, but many lose, so it needed calculation.' : 'You saw the danger, but this was sharp, not critical: several moves hold.',
+           'Count the moves that hold, not just the forcing moves. One only move means critical; a handful of safe moves among many losing ones means sharp. See "How to tell" below.']
+        : critical
+        ? [sum.choice === 'sharp' ? 'You saw the danger, but this was critical, not sharp: only one move holds.' : 'You treated a critical position as a calm one. A normal move was not enough here; it needed concrete calculation.',
            'Counting checks and captures isn\'t enough: almost every position has some. Ask whether one of them wins something, or whether something is threatened that only one move handles. See "How to tell" below.']
         : ['This was a calm position: a sensible move and a quick safety check were enough.',
            'Having captures available doesn\'t make a position critical. If they are only trades and nothing is threatened, choose a sound move and save your clock. See "How to tell" below.'],
@@ -735,7 +750,7 @@ function runCop(ex: CopEx) {
       <p class="instr"><b>Training focus:</b> ${wrongTxt[rv.error][1]}</p>`;
     h(`<h2>Calculate or play?</h2>
       <div class="result"><div class="big">${points % 1 ? points.toFixed(1) : points} / ${outOf}</div>
-      <div>${okChoice ? 'Right call' : 'Wrong call'} · ${okMove ? 'good move' : 'missed it'}${follow ? ` · ${follow.misses === 0 ? 'finished cleanly' : 'finished with help'}` : ''}</div>
+      <div>${okChoice ? 'Right call' : verdict.pts ? 'Half right call' : 'Wrong call'} · ${okMove ? 'good move' : 'missed it'}${follow ? ` · ${follow.misses === 0 ? 'finished cleanly' : 'finished with help'}` : ''}</div>
       <div>${ratingLine(delta, 'Training: switch to Rated to count it')}</div></div>
       ${checklist}
       ${review}
@@ -918,7 +933,7 @@ function stepThrough(startFen: string, lines: [string, Line][], endArrows: DrawS
 let lastCopReview: ReturnType<typeof reviewCop> | null = null;
 void lastCopReview;
 
-type CopSummary = { okChoice: boolean; okMove: boolean; mine: CopEx['moves'][number] | undefined; best: CopEx['moves'][number]; orig: Key; dest: Key };
+type CopSummary = { choice: CopLabel; okChoice: boolean; okMove: boolean; mine: CopEx['moves'][number] | undefined; best: CopEx['moves'][number]; orig: Key; dest: Key };
 function uciFrom(fen: string, orig: Key, dest: Key) {
   const pos = posFromFen(fen);
   const promo = pos.get(orig)?.role === 'pawn' && (dest[1] === '8' || dest[1] === '1') ? 'q' : '';

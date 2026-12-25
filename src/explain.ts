@@ -129,7 +129,8 @@ export function scoreShape(moves: ScoredMove[]): { close: number; gap: number; t
 
 // What the checks and captures in this position actually do. This replaces counting
 // them: nearly every position has some, so the count alone tells you nothing.
-export function forcingReport(moves: ScoredMove[], label: 'calculate' | 'play', kind?: string): string {
+export function forcingReport(moves: ScoredMove[], label: 'calculate' | 'play' | 'sharp', kind?: string): string {
+  if (label === 'sharp') return sharpReport(moves);
   const forcing = moves.filter(m => isForcing(m[1]));
   const n = forcing.length;
   const what = (k: number) => `${k} check${k === 1 ? '' : 's'} or capture${k === 1 ? '' : 's'}`;
@@ -164,7 +165,9 @@ export function forcingReport(moves: ScoredMove[], label: 'calculate' | 'play', 
 export const COP_TEST = [
   'Is something under attack or threatened, for either side: a piece that can be won, or a mate?',
   'Do any of your checks or captures win something after your opponent\'s best reply, rather than just trade?',
-  'If either answer is yes and only one move deals with it, calculate. If your forcing moves are only trades and nothing is threatened, play a sound move.',
+  'If only one move deals with it, the position is critical: calculate until you find that move.',
+  'If there is danger but several moves deal with it, the position is sharp: still calculate, to sort the safe moves from the losing ones.',
+  'If nothing is threatened and your forcing moves are only trades, the position is calm: play a sound move.',
 ];
 
 // ---------- Phase 1 feedback (teaching spec, section 3) ----------
@@ -174,9 +177,10 @@ export const BLUNDER = 20;
 
 export type Part = { text: string; ok: boolean | null };
 // B1: the call and the move are judged separately, each with its own colour.
-export function headline(callOk: boolean, moveOk: boolean, mySan: string, bestSan: string,
+// callOk null: a half-right call (sharp and critical swapped); wrongCall is its text then.
+export function headline(callOk: boolean | null, moveOk: boolean, mySan: string, bestSan: string,
   wrongCall = 'Not this time: this position needed calculation.'): Part[] {
-  const call: Part = callOk ? { text: 'Right call.', ok: true } : { text: wrongCall, ok: false };
+  const call: Part = callOk ? { text: 'Right call.', ok: true } : { text: wrongCall, ok: callOk === null ? null : false };
   if (moveOk) return [call, { text: callOk ? `${mySan} is right.` : `But ${mySan} is right.`, ok: true }];
   return [call, { text: callOk ? `But ${mySan} isn't the move.` : `${mySan} isn't the move either.`, ok: false }, { text: `The move was ${bestSan}.`, ok: null }];
 }
@@ -232,4 +236,30 @@ export function sequenceResult(kind: string | undefined, startFen: string, endFe
   }
   const mat = materialChange(startFen, endFen, me);
   return mat.text ? `${mat.text[0].toUpperCase()}${mat.text.slice(1)}.` : 'Material stays level.';
+}
+
+// ---------- Calm, Sharp, Critical (Peter, 2026-12-25) ----------
+// The scale runs calm -> sharp -> critical. Sharp and critical both need calculation.
+// Internal labels: 'play' (calm), 'sharp', 'calculate' (critical).
+export type CopLabel = 'play' | 'sharp' | 'calculate';
+export const LABEL_NAME: Record<CopLabel, string> = { play: 'calm', sharp: 'sharp', calculate: 'critical' };
+/** The call: full credit for the exact label; half when sharp and critical are swapped
+ *  (calculating was right either way); none when calm is confused with either. */
+export function callVerdict(choice: CopLabel, label: CopLabel): { pts: number; ok: boolean | null; text: string } {
+  if (choice === label) return { pts: 1, ok: true, text: 'Right call.' };
+  const calc = (l: CopLabel) => l !== 'play';
+  if (calc(choice) && calc(label)) {
+    return { pts: 0.5, ok: null, text: label === 'calculate'
+      ? 'Half right: it did need calculation, but it is critical. One move matters here, not several.'
+      : 'Half right: it did need calculation, but it is sharp, not critical. Several moves hold; many others lose.' };
+  }
+  return { pts: 0, ok: false, text: label === 'play'
+    ? 'Not this time: this position is calm. Nothing is threatened and many moves are fine.'
+    : `Not this time: this position is ${LABEL_NAME[label]}, so it needed calculation.` };
+}
+/** Sharp positions: what the move scores say. */
+export function sharpReport(moves: ScoredMove[]): string {
+  const close = moves.filter(m => m[3] <= CLOSE).length;
+  const big = moves.filter(m => m[3] > BLUNDER).length;
+  return `${close} of your ${moves.length} moves keep the balance, but ${big} lose more than ${BLUNDER} points. That mix is what makes a position sharp: there are choices, and a careless move is punished.`;
 }

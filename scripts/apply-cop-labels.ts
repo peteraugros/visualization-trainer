@@ -18,7 +18,7 @@ for (const e of cop) {
   const a = A[e.id];
   if (!a) { missing++; continue; }
   const old = e.kind ?? (e.label === 'play' ? 'quiet' : 'attack');
-  const { label, stable, shallow } = stableLabel(a.d[14], a.d[16]);
+  const { label, stable, shallow } = stableLabel(a.d[14], a.d[16], a.fen);
   e.moves = a.d[16].moves;
   e.pass = a.d[16].pass;
   // The threat: the opponent's best move if the side to move could pass.
@@ -41,4 +41,4 @@ for (const e of cop) {
 writeFileSync('src/cop.json', JSON.stringify(cop));
 console.log(Object.entries(tally).sort().map(([k, v]) => `${k}: ${v}`).join('\n'));
 const use = cop.filter((e: any) => e.stable);
-console.log(`usable: calm ${use.filter((e: any) => e.label3 === 'calm').length}, critical ${use.filter((e: any) => e.label3 === 'critical').length} (attack ${use.filter((e: any) => e.kind === 'attack').length}, defend ${use.filter((e: any) => e.kind === 'defend').length}), sharp (kept for a later level) ${use.filter((e: any) => e.label3 === 'sharp').length}; not analysed ${missing}`);
+console.log(`usable: calm ${use.filter((e: any) => e.label3 === 'calm').length}, critical ${use.filter((e: any) => e.label3 === 'critical').length} (attack ${use.filter((e: any) => e.kind === 'attack').length}, defend ${use.filter((e: any) => e.kind === 'defend').length}), sharp ${use.filter((e: any) => e.label3 === 'sharp').length}; not analysed ${missing}`);

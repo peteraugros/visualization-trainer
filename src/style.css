@@ -151,3 +151,6 @@ body.ctl-on.side #board { width: max(320px, min(560px, calc(100vh - 175px))); }
 .howtell h3 { margin: 0 0 4px; }
 details.howto summary { cursor: pointer; color: var(--accent); font-size: 14px; }
 details.howto ol { margin: 6px 0 0; padding-left: 20px; }
+.choices.big3 button { flex: 1; font-size: 18px; font-weight: 600; padding: 14px 8px; }
+ul.scale { margin: 6px 0 10px; padding-left: 18px; }
+ul.scale li { margin: 2px 0; }

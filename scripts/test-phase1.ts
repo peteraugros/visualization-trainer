@@ -1,7 +1,7 @@
 // Phase 1 checks from the teaching spec (section 8), run with `npm test`.
 // Feedback wording, forced moves, training difficulty and Calculate or Play labels.
-import { headline, firstProblem, whySentence, sequenceResult, onlyMove, reviewCop } from '../src/explain';
-import { classify, stableLabel } from '../src/labels';
+import { callVerdict, headline, firstProblem, whySentence, sequenceResult, onlyMove, reviewCop } from '../src/explain';
+import { classify, stableLabel, hangingPiece, forcedDraw } from '../src/labels';
 import { trainingCandidates } from '../src/pools';
 import { lineFromSans } from '../src/explain';
 import cop from '../src/cop.json';
@@ -67,24 +67,41 @@ const mv = (e: C, san: string) => e.moves.find(m => m[1] === san)!;
   check('B12 a 1200 player never gets Rebuild above 1350', trainingCandidates(recall, 1200, new Set()).every(e => e.rating <= 1350));
   check('B12 a 2000 player still gets variety', trainingCandidates(recall, 2000, new Set()).length >= 8);
 }
+// The three-way call (Peter, 2026-12-25): calm -> sharp -> critical; sharp and critical both calculate.
+{
+  check('call: exact label earns full credit', callVerdict('sharp', 'sharp').pts === 1 && callVerdict('play', 'play').pts === 1);
+  check('call: sharp for critical earns half', callVerdict('sharp', 'calculate').pts === 0.5 && callVerdict('calculate', 'sharp').pts === 0.5);
+  check('call: calm confused with sharp or critical earns nothing', callVerdict('play', 'sharp').pts === 0 && callVerdict('calculate', 'play').pts === 0);
+  check('call: the half-right message says calculating was right', /did need calculation/.test(callVerdict('sharp', 'calculate').text));
+}
 // Labels: unit rules.
 {
-  const flat = Array.from({ length: 30 }, (_, i) => [`m${i}`, `m${i}`, 0, i < 12 ? i / 3 : 10] as [string, string, number, number]);
+  const flat = Array.from({ length: 30 }, (_, i) => [`m${i}`, `m${i}`, 40 - i, i < 12 ? i / 3 : 10] as [string, string, number, number]);
   check('label: a flat position with a harmless pass is calm', classify(flat, 5) === 'calm');
   check('label: the same position with a big pass test is sharp', classify(flat, 40) === 'sharp');
   check('label: in check (no pass test) is never calm', classify(flat, null) !== 'calm');
   const gap = [['a', 'a', 0, 0], ['b', 'b', 0, 25], ['c', 'c', 0, 30]] as [string, string, number, number][];
   check('label: a second-best 25 points worse is critical', classify(gap, 3) === 'critical');
+  check('label: a piece attacked by a cheaper piece is hanging', hangingPiece('4k3/8/8/8/2b5/8/8/R3K3 w - - 0 1') === null && hangingPiece('4k3/8/8/8/8/8/1b6/R3K3 w - - 0 1') === 'a1');
+  check('label: an attacked, undefended piece is hanging', hangingPiece('4k3/8/8/8/8/8/r7/N3K3 w - - 0 1') === 'a1');
+  check('label: a defended piece attacked by an equal piece is not hanging', hangingPiece('4k3/8/8/8/8/8/1n6/N2K4 w - - 0 1') === null);
+  const draw = Array.from({ length: 30 }, (_, i) => [`m${i}`, `m${i}`, i < 4 ? 0 : -300, i < 4 ? 0 : 30] as [string, string, number, number]);
+  check('label: several moves at exactly 0.00 read as a forced draw', forcedDraw(draw));
+  check('label: exactly a third of moves losing is not calm', classify(Array.from({ length: 33 }, (_, i) => [`m${i}`, `m${i}`, 0, i < 11 ? 0 : i < 22 ? 30 : 3] as [string, string, number, number]), 5) !== 'calm');
 }
 // Labels on the spec fixtures (needs scripts/data/cop-analysis.json).
 {
   const A = existsSync('scripts/data/cop-analysis.json') ? JSON.parse(readFileSync('scripts/data/cop-analysis.json', 'utf8')) : {};
-  const lab = (id: string) => A[id] ? stableLabel(A[id].d[14], A[id].d[16]) : null;
+  const lab = (id: string) => A[id] ? stableLabel(A[id].d[14], A[id].d[16], A[id].fen) : null;
   const have = ['C1', 'C2', 'C4', P2.id, '2LJJA-before', '11upq-before'].every(id => A[id]);
   check('label fixtures analysed', have);
   if (have) {
     for (const [n, id] of [['P2', P2.id], ['P5', '2LJJA-before'], ['P6', '11upq-before']]) check(`label: ${n} is never calm`, lab(id)!.label !== 'calm' && lab(id)!.shallow !== 'calm', JSON.stringify(lab(id)));
     for (const id of ['C1', 'C2', 'C4']) check(`label: ${id} is calm`, lab(id)!.label === 'calm', JSON.stringify(lab(id)));
+    // Peter's review (2026-12-25): three positions labelled calm that are not.
+    for (const [n, id] of [['#15 rook on h1 attacked, cannot be saved', '13Wd0-before'], ['#11 perpetual check, all 0.00', '2JvPc-before'], ['#16 exactly a third of moves lose', '2IOvi-before']]) {
+      if (A[id]) check(`label: review ${n} is not calm`, lab(id)!.label !== 'calm', JSON.stringify(lab(id)));
+    }
   }
 }
 
