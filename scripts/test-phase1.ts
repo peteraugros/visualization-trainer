@@ -3,7 +3,7 @@
 import { callVerdict, headline, firstProblem, whySentence, sequenceResult, onlyMove, reviewCop } from '../src/explain';
 import { classify, stableLabel, hangingPiece, forcedDraw } from '../src/labels';
 import { trainingCandidates } from '../src/pools';
-import { lineFromSans } from '../src/explain';
+import { lineFromSans, evalText } from '../src/explain';
 import cop from '../src/cop.json';
 import ex from '../src/exercises.json';
 import { existsSync, readFileSync } from 'node:fs';
@@ -46,8 +46,9 @@ const mv = (e: C, san: string) => e.moves.find(m => m[1] === san)!;
   const s = whySentence({ mySan: 'Qe3', replySan: 'Rxf6', replyIs: '', line: 'Rxf6 Qxf6', material: '', beforeCp: P1.moves[0][2], afterCp: mv(P1, 'Qe3')[2], hypothetical: true });
   check('B6 the next-best move is worded as "If you had played"', /^If you had played Qe3/.test(s) && !/you overlooked/.test(s), s);
   const evals = s.match(/[+−]\d+\.\d/g) ?? [];
-  check('B5 the stored evaluation of Qe3 is the one shown', s.includes('−3.5') && !s.includes('−10.1'), s);
-  check('B5 Qe3 shows exactly one "after" evaluation', evals.filter(x => x !== '−0.5').length === 1, evals.join(','));
+  const stored = evalText(mv(P1, 'Qe3')[2]), before = evalText(P1.moves[0][2]);
+  check('B5 the stored evaluation of Qe3 is the one shown', s.includes(`${stored} after`), `${stored}: ${s}`);
+  check('B5 Qe3 shows exactly one "after" evaluation', evals.filter(x => x !== before).length === 1, evals.join(','));
 }
 // B7: the e4 line is described by what it achieves.
 {
