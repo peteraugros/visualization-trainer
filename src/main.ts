@@ -8,6 +8,7 @@ import { analyse, warmEngine, winPct, type Eval } from './engine';
 import { materialChange, consequence, evalNote, lineFromSans, reviewCop } from './explain';
 import assessmentData from './assessment.json';
 import * as R from './research';
+import { trainingPools, type AssessForms } from './pools';
 
 type Base = { id: string; gameUrl: string; lichessRating: number; startFen: string; turn: Color; pieces: number; rating: number };
 type FollowEx = Base & { type: 'follow'; line: Line; questions: Q[]; daily?: string };
@@ -32,11 +33,9 @@ const DB = data as unknown as { follow: FollowEx[]; branch: BranchEx[]; recall: 
 // Beta study assessment forms (src/assessment.json, scripts/build-assessment.py). Their
 // exercises are taken out of every training pool, so assessment items are always unseen.
 type FormId = 'A' | 'B';
-const ASSESS = assessmentData as { study: string; scoring: string; forms: Record<FormId, { version: string; items: string[] }> };
-const HELD_OUT = new Set([...ASSESS.forms.A.items, ...ASSESS.forms.B.items]);
+const ASSESS = assessmentData as AssessForms;
 const ASSESS_ITEMS = new Map<string, FollowEx | BranchEx>([...DB.follow, ...DB.branch].map(e => [e.id, e]));
-DB.follow = DB.follow.filter(e => !HELD_OUT.has(e.id));
-DB.branch = DB.branch.filter(e => !HELD_OUT.has(e.id));
+Object.assign(DB, trainingPools(DB as unknown as Record<string, { id: string }[]>, ASSESS));
 
 // ---------- saved progress ----------
 type Result = { t: number; type: string; id: string; score: number; delta: number; rated: boolean };
