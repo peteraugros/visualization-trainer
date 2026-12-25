@@ -109,3 +109,15 @@ details { margin: 8px 0; } summary { cursor: pointer; color: var(--accent); }
 .review li.ok { color: #2e6b4f; }
 .review li.bad { color: #a33a2c; }
 button.linkish { background: none; border: none; color: #2e6b4f; text-decoration: underline; padding: 4px 0; cursor: pointer; font: inherit; }
+
+/* Calculate or Play result: navigation under the board, text scrolls beside it */
+#boardctl { margin-top: 6px; display: flex; flex-direction: column; gap: 8px; }
+#boardctl:empty { display: none; }
+#boardctl .stepper span { margin-top: 0; }
+#boardctl .replay { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+#boardctl .ctlrow { display: flex; gap: 8px; flex-wrap: wrap; }
+#boardctl .ctlrow button { margin-top: 0; }
+#panel.scroll { overflow-y: auto; overscroll-behavior: contain; padding-bottom: 0; }
+#panel.scroll #boardctl { position: sticky; bottom: 0; background: var(--card); border-top: 1px solid var(--line); margin: 12px -22px 0; padding: 10px 22px 14px; }
+body.ctl-on.side #board { width: max(320px, min(560px, calc(100vh - 175px))); }
+#boardctl .replay .linkish { margin-left: 4px; }

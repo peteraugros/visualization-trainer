@@ -58,7 +58,13 @@ function blankBoard(orientation: Color, click: (k: Key) => void) {
 const circle = (k: Key, brush: DrawShape['brush']): DrawShape => ({ orig: k, brush });
 
 // ---------- helpers ----------
-const h = (html: string) => { panel.innerHTML = html; };
+const ctl = $('#boardctl');
+// Every new screen clears the strip under the board and the result-scroll mode.
+const h = (html: string) => {
+  ctl.innerHTML = ''; note.after(ctl); // the strip goes back under the board, empty
+  panel.innerHTML = html; panel.classList.remove('scroll'); panel.style.maxHeight = '';
+  document.body.classList.remove('ctl-on', 'side');
+};
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const toMove = (c: Color) => (c === 'white' ? 'White' : 'Black') + ' to move';
 const isRated = () => store.mode === 'rated';
@@ -596,8 +602,11 @@ function runCop(ex: CopEx) {
            'Before moving, look at every check, capture and threat for both sides. If one of them changes the material or the safety of a king, stop and calculate.']
         : ['You spent calculation on a quiet position. A sensible move and a quick safety check were enough.',
            'In quiet positions, choose a sound move, check that it leaves nothing hanging, and save your clock for the critical moments.'],
-      'first-move': ['You saw that the position was critical but chose the wrong first move.',
-           'List every forcing move (checks, captures, threats) before choosing one, and check your opponent\'s best reply to each.'],
+      'first-move': critical
+        ? ['You saw that the position was critical but chose the wrong first move.',
+           'List every forcing move (checks, captures, threats) before choosing one, and check your opponent\'s best reply to each.']
+        : ['You were right that the position was quiet, but your move was a mistake.',
+           'Even in a quiet position, give your move a quick safety check: what is your opponent\'s best reply, and does it win anything?'],
       'continuation': [`You found the right first move but went wrong later in the sequence${follow && follow.firstMiss >= 0 ? `, after ${esc(formatLine(follow.sans.slice(0, follow.firstMiss + 1), ex.turn))}` : ''}.`,
            'At each step of a combination, look at your opponent\'s most forcing replies before you commit to your next move.'],
     };
@@ -614,12 +623,13 @@ function runCop(ex: CopEx) {
       ${mine && !okMove ? '<p class="instr why" id="why"><span class="hint">Working out why…</span></p>' : ''}
       ${finishTxt}
       <p class="hint">Calculation triggers here: ${ex.checks} checking move${ex.checks === 1 ? '' : 's'} and ${ex.captures} capture${ex.captures === 1 ? '' : 's'} available.${follow ? '' : ' Blue arrow: the engine\'s best move.'}</p>
-      ${stepLines.length ? `<div class="replay">${stepLines.map(([n], j) => `<button data-l="${j}"${j === 0 ? ' class="on"' : ''}>${esc(n)}</button>`).join('')}</div>
-      ${follow && follow.firstMiss > -2 ? '<button id="tomiss" class="linkish">Jump to just before your first mistake</button>' : ''}
-      <div class="stepper"><button id="first" title="Start">⏮</button><button id="prev" title="Back (←)">◀</button><span id="mv"></span><button id="nxt" title="Forward (→)">▶</button><button id="last" title="End">⏭</button></div>` : ''}
-      <p class="meta">Labelled by Stockfish. From <a href="${ex.gameUrl}" target="_blank" rel="noopener">this Lichess game</a>.</p>
-      <button class="primary" id="again">Next position</button>${retryBtn}`);
+      <p class="meta">Labelled by Stockfish. From <a href="${ex.gameUrl}" target="_blank" rel="noopener">this Lichess game</a>.</p>`);
+    // Navigation lives under the board so it stays in view; the text beside it scrolls.
+    ctl.innerHTML = `${stepLines.length ? `<div class="stepper"><button id="first" title="Start">⏮</button><button id="prev" title="Back (←)">◀</button><span id="mv"></span><button id="nxt" title="Forward (→)">▶</button><button id="last" title="End">⏭</button></div>
+      <div class="replay">${stepLines.map(([n], j) => `<button data-l="${j}"${j === 0 ? ' class="on"' : ''}>${esc(n)}</button>`).join('')}${follow && follow.firstMiss > -2 ? '<button id="tomiss" class="linkish">Before your first mistake</button>' : ''}</div>` : ''}
+      <div class="ctlrow"><button class="primary" id="again">Next position</button>${retryBtn}</div>`;
     note.textContent = '';
+    fitPanelToBoard();
     if (stepLines.length) stepThrough(ex.startFen, stepLines, follow ? [] : copArrows, live, follow && follow.firstMiss > -2 ? follow.firstMiss : null);
     if (mine && !okMove) {
       const before = { cp: best[2], mate: best[2] >= 9000 ? 10000 - best[2] : null };
@@ -673,6 +683,7 @@ async function whyWrong(fen: string, uci: string, before: { cp: number; mate: nu
   const mine = -ae.cp; // evaluation for the player after the reply
   const evalTxt = before ? ` ${evalNote(before.cp, mine)}` : '';
   // Mates: from Stockfish at limited depth, so worded as the engine's finding.
+  if (/#/.test(replySan)) return `After ${mySan}, you overlooked ${replySan}, which is checkmate.`;
   if (ae.mate !== null && ae.mate > 0) {
     return `After ${mySan}, you overlooked ${replySan}${replyIs}. Stockfish finds a forced checkmate for your opponent: ${line}${out.mate ? '' : '…'}`;
   }
@@ -696,6 +707,27 @@ async function whyRight(fen: string, uci: string, given: string[] = []): Promise
   if (mat.net > 0) return `In the line ${line}, ${mat.text}.`;
   return `The line continues ${line}.`;
 }
+
+// When the panel sits beside the board, cap it at the board column's height and
+// let the text scroll, so the controls under the board never leave the screen.
+function fitPanelToBoard() {
+  const col = document.querySelector<HTMLElement>('.boardcol')!;
+  document.body.classList.add('ctl-on');
+  const side = col.getBoundingClientRect().right <= panel.getBoundingClientRect().left;
+  document.body.classList.toggle('side', side);
+  if (side) {
+    // Beside the board: the controls are pinned to the bottom of the panel and the
+    // text above them scrolls; the panel is exactly as tall as the board column.
+    panel.appendChild(ctl);
+    panel.classList.add('scroll');
+    requestAnimationFrame(() => { panel.style.maxHeight = `${Math.max(380, col.offsetHeight)}px`; });
+  } else {
+    // Stacked (phones): the controls sit directly under the board.
+    note.after(ctl);
+    panel.classList.remove('scroll'); panel.style.maxHeight = '';
+  }
+}
+window.addEventListener('resize', () => { if (panel.classList.contains('scroll')) fitPanelToBoard(); });
 
 // Click (or arrow-key) through finished lines on the board. Every line starts from
 // startFen. Opens at the end of the first line, where the result arrows are shown.
@@ -721,12 +753,12 @@ function stepThrough(startFen: string, lines: [string, Line][], endArrows: DrawS
   const miss = document.getElementById('tomiss');
   if (miss && missPly !== null) miss.onclick = () => {
     [name, L] = lines[0];
-    panel.querySelectorAll('.replay button').forEach((x, i) => x.classList.toggle('on', i === 0));
+    ctl.querySelectorAll('.replay button[data-l]').forEach((x, i) => x.classList.toggle('on', i === 0));
     go(missPly);
   };
-  panel.querySelectorAll<HTMLButtonElement>('.replay button').forEach(b => (b.onclick = () => {
+  ctl.querySelectorAll<HTMLButtonElement>('.replay button[data-l]').forEach(b => (b.onclick = () => {
     [name, L] = lines[+b.dataset.l!];
-    panel.querySelectorAll('.replay button').forEach(x => x.classList.toggle('on', x === b));
+    ctl.querySelectorAll('.replay button[data-l]').forEach(x => x.classList.toggle('on', x === b));
     go(-1);
   }));
   const key = (e: KeyboardEvent) => {
