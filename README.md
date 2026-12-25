@@ -19,3 +19,17 @@ The board and rules come from Lichess's chessground and chessops (GPL-3.0). `src
   - it finds the move sequence in the prompt (the longest legal run, whatever the phrasing) and replays it from the diagram;
   - it compares the result with the answer key's diagram, after playing the answer's own moves for "how does White mate" questions.
 - Extracted book content lives in `content-private/`, which git ignores and is never published from this repo.
+
+## Beta study
+
+January 2027 research instrumentation, opt-in only (`src/research.ts`). Nothing is sent unless a
+player joins with a beta code (`?beta=CODE` or the card on the Progress page) and agrees to the
+consent text. Assessment forms are in `src/assessment.json`, built by
+`python3 scripts/build-assessment.py`; their exercises are removed from training. The server,
+dashboard, privacy and retention rules are documented in the dayknight repo at
+`md/vt-beta-research.md`. Set `VITE_VT_API` to point a dev build at a local server.
+
+Unit tests: `npm test` (uses the pinned `tsx` devDependency).
+
+**Feature freeze until 2027-02-01.** Only security, reliability, licensing, confirmed defects,
+author onboarding blockers and approved research instrumentation. New ideas go in `BACKLOG.md`.

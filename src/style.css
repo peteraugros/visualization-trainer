@@ -121,3 +121,17 @@ button.linkish { background: none; border: none; color: #2e6b4f; text-decoration
 #panel.scroll #boardctl { position: sticky; bottom: 0; background: var(--card); border-top: 1px solid var(--line); margin: 12px -22px 0; padding: 10px 22px 14px; }
 body.ctl-on.side #board { width: max(320px, min(560px, calc(100vh - 175px))); }
 #boardctl .replay .linkish { margin-left: 4px; }
+
+/* Beta study */
+.beta { margin-top: 22px; padding-top: 14px; border-top: 1px solid var(--line); }
+.beta h3 { margin: 0 0 6px; }
+.beta details { margin: 8px 0; }
+.beta summary { cursor: pointer; color: var(--accent, #2e6b4f); }
+.beta ul.small { padding-left: 18px; }
+.small { font-size: 13px; }
+.beta .row, .report .row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+.beta input#b-code { flex: 1; min-width: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+.beta td, .beta th { padding: 4px 8px 4px 0; text-align: left; vertical-align: top; }
+.choices button.chosen { outline: 2px solid #3b6fb6; }
+.report { margin-top: 10px; }
+.report textarea { width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit; }

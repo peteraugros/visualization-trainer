@@ -1,0 +1,53 @@
+{
+ "study": "vt-beta-2027-01",
+ "scoring": "s1",
+ "scoring_rule": "s1: each question is right or wrong; form score = questions right / questions asked (54 per form). No hints, no peeking, no retries, no feedback until the form is finished. Time is total seconds from first exercise to last answer, reported separately from accuracy.",
+ "forms": {
+  "A": {
+   "version": "A1",
+   "items": [
+    "00CpR",
+    "00ZN7",
+    "015RS",
+    "009IO",
+    "00Yy4",
+    "01IFU",
+    "01FU2",
+    "01J3q",
+    "00tgU",
+    "00ueM",
+    "01Gjl",
+    "010MJ",
+    "0fhSB",
+    "0kqp4",
+    "0BPyW",
+    "0CBr6",
+    "0gB60",
+    "0t1aW"
+   ]
+  },
+  "B": {
+   "version": "B1",
+   "items": [
+    "01Ie5",
+    "00NAM",
+    "00aBq",
+    "00eNe",
+    "00J1Y",
+    "01LGs",
+    "00Zit",
+    "00zNz",
+    "00TJN",
+    "00Ueq",
+    "010WS",
+    "00nsa",
+    "0qPVA",
+    "085bc",
+    "0iwz5",
+    "0Cadi",
+    "0fOoN",
+    "0Vmkj"
+   ]
+  }
+ }
+}

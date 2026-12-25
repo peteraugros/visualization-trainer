@@ -6,6 +6,8 @@ import book from '@cvc-book';
 import { formatLine, finalQuestions, playLine, posFromFen, type Q, type Line } from './chesslogic';
 import { analyse, warmEngine, winPct, type Eval } from './engine';
 import { materialChange, consequence, evalNote, lineFromSans, reviewCop } from './explain';
+import assessmentData from './assessment.json';
+import * as R from './research';
 
 type Base = { id: string; gameUrl: string; lichessRating: number; startFen: string; turn: Color; pieces: number; rating: number };
 type FollowEx = Base & { type: 'follow'; line: Line; questions: Q[]; daily?: string };
@@ -26,6 +28,15 @@ for (const e of COP) {
 }
 
 const DB = data as unknown as { follow: FollowEx[]; branch: BranchEx[]; recall: RecallEx[] };
+
+// Beta study assessment forms (src/assessment.json, scripts/build-assessment.py). Their
+// exercises are taken out of every training pool, so assessment items are always unseen.
+type FormId = 'A' | 'B';
+const ASSESS = assessmentData as { study: string; scoring: string; forms: Record<FormId, { version: string; items: string[] }> };
+const HELD_OUT = new Set([...ASSESS.forms.A.items, ...ASSESS.forms.B.items]);
+const ASSESS_ITEMS = new Map<string, FollowEx | BranchEx>([...DB.follow, ...DB.branch].map(e => [e.id, e]));
+DB.follow = DB.follow.filter(e => !HELD_OUT.has(e.id));
+DB.branch = DB.branch.filter(e => !HELD_OUT.has(e.id));
 
 // ---------- saved progress ----------
 type Result = { t: number; type: string; id: string; score: number; delta: number; rated: boolean };
@@ -89,7 +100,17 @@ function elo(exRating: number, score: number) {
   const k = store.ratedCount < 20 ? 40 : 24;
   return Math.round(k * (score - expected));
 }
-function record(ex: Ex, score: number, unrated = false): number {
+// Research events (beta participants only; see research.ts). exStart is set when an
+// exercise starts, so a finish can report its time when the caller doesn't.
+let exStart = 0;
+const modeOf = (ex: Ex) => ((ex as FollowEx).daily ? 'daily' : ex.type);
+function startEx(ex: Ex) {
+  exStart = Date.now();
+  if (import.meta.env.DEV) (window as unknown as { __vtEx?: string }).__vtEx = ex.id; // browser tests (dev server only)
+  R.track('start', { mode: modeOf(ex), id: ex.id, rating: ex.rating, rated: counts(), retry: retrying });
+}
+function record(ex: Ex, score: number, unrated = false, extra: Record<string, unknown> = {}): number {
+  const ratingBefore = store.rating;
   let delta = 0;
   if (counts() && !unrated) {
     delta = elo(ex.rating, score);
@@ -100,6 +121,9 @@ function record(ex: Ex, score: number, unrated = false): number {
   store.history = store.history.slice(0, 200);
   save();
   renderHeader();
+  R.track('finish', { mode: modeOf(ex), id: ex.id, score, rated: counts() && !unrated, retry: retrying,
+    rating_before: ratingBefore, rating_after: store.rating, secs: exStart ? Math.round((Date.now() - exStart) / 1000) : null,
+    ...extra, assisted: !!extra.assisted || retrying });
   return delta;
 }
 function pick<T extends Ex>(pool: T[]): T {
@@ -183,13 +207,14 @@ function linesHtml(ex: FollowEx | BranchEx) {
     <p class="hint">The side line starts from the same position, after ${esc(formatLine(ex.main.san.slice(0, 1), ex.turn))}. Keep both lines separate in your head.</p>`;
 }
 
-function runLines(ex: FollowEx | BranchEx, onDone?: (score: number, total: number, secs: number) => void) {
-  const title = ex.daily ? `Daily challenge · ${ex.daily}` : ex.type === 'follow' ? 'Follow the moves' : 'Branches';
+function runLines(ex: FollowEx | BranchEx, onDone?: (score: number, total: number, secs: number) => void, assess?: { label: string }) {
+  const title = assess ? assess.label : ex.daily ? `Daily challenge · ${ex.daily}` : ex.type === 'follow' ? 'Follow the moves' : 'Branches';
+  if (!assess) startEx(ex);
   showFen(ex.startFen, ex.turn);
   note.textContent = `${toMove(ex.turn)} · starting position`;
   const t0 = Date.now();
   h(`<h2>${title}</h2>
-    <p class="meta">Exercise rating ${ex.rating}${modeTag()} · ${toMove(ex.turn)}</p>
+    <p class="meta">${assess ? `${ex.type === 'follow' ? 'Follow the moves' : 'Branches'} · no hints in the assessment` : `Exercise rating ${ex.rating}${modeTag()}`} · ${toMove(ex.turn)}</p>
     <p class="instr">Study the position. Read the moves below and play them out <b>in your head</b>. The board won't move.</p>
     ${linesHtml(ex)}
     <button class="primary" id="go">I've got it. Ask me</button>`);
@@ -198,10 +223,11 @@ function runLines(ex: FollowEx | BranchEx, onDone?: (score: number, total: numbe
   function ask(i: number, correct: number, peeked: boolean) {
     if (i >= ex.questions.length) return finish(correct, peeked);
     const q = ex.questions[i];
-    const peekBtn = isRated() ? '' : `<button class="ghost" id="peek">Peek at the starting position</button>`;
+    const peekBtn = isRated() || assess ? '' : `<button class="ghost" id="peek">Peek at the starting position</button>`;
     const head = `<h2>${title}</h2><p class="meta">Question ${i + 1} of ${ex.questions.length}</p>${linesHtml(ex)}<p class="q">${esc(q.prompt)}</p>`;
     const next = (ok: boolean) => {
-      $('#fb').innerHTML = ok ? '<span class="ok">Correct</span>' : `<span class="bad">Not quite: the answer is ${esc(q.answer)}</span>`;
+      // The assessment gives no feedback until the whole form is done.
+      $('#fb').innerHTML = assess ? '<span class="meta">Answer recorded.</span>' : ok ? '<span class="ok">Correct</span>' : `<span class="bad">Not quite: the answer is ${esc(q.answer)}</span>`;
       const btn = document.createElement('button');
       btn.className = 'primary'; btn.textContent = i + 1 < ex.questions.length ? 'Next question' : 'See results';
       btn.onclick = () => ask(i + 1, correct + (ok ? 1 : 0), peeked);
@@ -214,7 +240,7 @@ function runLines(ex: FollowEx | BranchEx, onDone?: (score: number, total: numbe
       blankBoard(ex.turn, k => {
         if (answered) return; answered = true; onSquare = null;
         const ok = k === q.answer;
-        cg.setAutoShapes(ok ? [circle(k, 'green')] : [circle(k, 'red'), circle(q.answer as Key, 'green')]);
+        cg.setAutoShapes(assess ? [circle(k, 'blue')] : ok ? [circle(k, 'green')] : [circle(k, 'red'), circle(q.answer as Key, 'green')]);
         next(ok);
       });
     } else {
@@ -223,10 +249,10 @@ function runLines(ex: FollowEx | BranchEx, onDone?: (score: number, total: numbe
       panel.querySelectorAll<HTMLButtonElement>('.choices button').forEach(b => (b.onclick = () => {
         panel.querySelectorAll<HTMLButtonElement>('.choices button').forEach(x => {
           x.disabled = true;
-          if (x.dataset.o === q.answer) x.classList.add('right');
+          if (x.dataset.o === q.answer && !assess) x.classList.add('right');
         });
         const ok = b.dataset.o === q.answer;
-        if (!ok) b.classList.add('wrong');
+        if (assess) b.classList.add('chosen'); else if (!ok) b.classList.add('wrong');
         next(ok);
       }));
     }
@@ -245,7 +271,8 @@ function runLines(ex: FollowEx | BranchEx, onDone?: (score: number, total: numbe
     const total = ex.questions.length;
     const secs = Math.round((Date.now() - t0) / 1000);
     const score = correct / total;
-    const delta = record(ex, score);
+    if (assess) { onDone?.(correct, total, secs); return; } // the assessment keeps its own record
+    const delta = record(ex, score, false, { secs, assisted: peeked });
     if (!retrying) onDone?.(correct, total, secs);
     const lines: [string, Line][] = ex.type === 'follow' ? [['the line', ex.line]] : [['the main line', ex.main], ['the side line', ex.side]];
     h(`<h2>${title}</h2>
@@ -258,6 +285,7 @@ function runLines(ex: FollowEx | BranchEx, onDone?: (score: number, total: numbe
       <div class="stepper"><button id="prev">◀</button><span id="mv"></span><button id="nxt">▶</button></div>
       <p class="meta">From <a href="${ex.gameUrl}" target="_blank" rel="noopener">this Lichess game</a>.</p>
       <button class="primary" id="again">${ex.daily ? 'Train some more' : 'Next exercise'}</button>${retryBtn}`);
+    reportButton(modeOf(ex), ex.id);
     let L = lines[0][1]; let ply = -1;
     const show = () => {
       const mv = document.getElementById('mv'); if (!mv) return;
@@ -286,6 +314,7 @@ function runLines(ex: FollowEx | BranchEx, onDone?: (score: number, total: numbe
 // ---------- rebuild the position ----------
 const ROLES: Role[] = ['king', 'queen', 'rook', 'bishop', 'knight', 'pawn'];
 function runRecall(ex: RecallEx) {
+  startEx(ex);
   const target = readFen(ex.startFen);
   const studySecs = Math.max(8, Math.min(35, Math.round(ex.pieces * 2.5)));
   showFen(ex.startFen, ex.turn);
@@ -346,6 +375,7 @@ function runRecall(ex: RecallEx) {
         <p class="instr"><span class="dot g"></span>right <span class="dot r"></span>missing or wrong <span class="dot y"></span>shouldn't be there</p>
         <div class="replay"><button id="mine">My board</button><button id="real">The real position</button></div>
         <button class="primary" id="again">Next exercise</button>${retryBtn}`);
+      reportButton('recall', ex.id);
       $('#mine').onclick = () => { cg.set({ fen: '8/8/8/8/8/8/8/8' }); cg.setPieces(placed); cg.setAutoShapes(shapes); note.textContent = 'Your board'; };
       $('#real').onclick = () => { showFen(ex.startFen, ex.turn); cg.setAutoShapes(shapes); note.textContent = 'The real position'; };
       $('#again').onclick = () => go('recall');
@@ -363,6 +393,7 @@ const gives = (cp: number) => cp >= 9000 ? `forces mate in ${10000 - cp} (Stockf
 function runCop(ex: CopEx) {
   const gen = ++viewGen;
   const live = () => gen === viewGen;
+  startEx(ex);
   if (import.meta.env.DEV) (window as unknown as { __vtCop?: CopEx }).__vtCop = ex; // automated browser tests (dev server only)
   showFen(ex.startFen, ex.turn);
   note.textContent = `${toMove(ex.turn)} · you are ${ex.turn}`;
@@ -543,7 +574,10 @@ function runCop(ex: CopEx) {
     const finishScore = follow && !okMove ? Math.min(finishRaw, 0.5) * (follow.misses === 0 ? 1 : 0) : finishRaw;
     const points = (okChoice ? 1 : 0) + (okMove ? 1 : 0) + finishScore;
     const outOf = follow ? 3 : 2;
-    const delta = record(ex, points / outOf);
+    const rv0 = reviewCop(okChoice, okMove, follow ? follow.misses : null, !!follow?.shown);
+    const delta = record(ex, points / outOf, false, { assisted: rv0.continuation === 'shown' || rv0.continuation === 'corrected' });
+    R.track('cop', { id: ex.id, label: ex.label, kind: ex.kind ?? null, call_ok: okChoice, first_ok: okMove, continuation: rv0.continuation,
+      error: rv0.error, first_miss_ply: follow ? follow.firstMiss : null, points, out_of: outOf, retry: retrying });
     let copArrows: DrawShape[] = [];
     if (follow) {
       cg.setAutoShapes([]);
@@ -629,6 +663,7 @@ function runCop(ex: CopEx) {
       <div class="replay">${stepLines.map(([n], j) => `<button data-l="${j}"${j === 0 ? ' class="on"' : ''}>${esc(n)}</button>`).join('')}${follow && follow.firstMiss > -2 ? '<button id="tomiss" class="linkish">Before your first mistake</button>' : ''}</div>` : ''}
       <div class="ctlrow"><button class="primary" id="again">Next position</button>${retryBtn}</div>`;
     note.textContent = '';
+    reportButton('cop', ex.id);
     fitPanelToBoard();
     if (stepLines.length) stepThrough(ex.startFen, stepLines, follow ? [] : copArrows, live, follow && follow.firstMiss > -2 ? follow.firstMiss : null);
     if (mine && !okMove) {
@@ -984,7 +1019,7 @@ async function runDaily() {
     $('#retry').onclick = () => retry(() => runLines(dex));
     return;
   }
-  runLines(ex, (score, total, secs) => { store.daily[today] = { score, total, secs }; save(); });
+  runLines(ex, (score, total, secs) => { store.daily[today] = { score, total, secs }; save(); R.track('daily', { date: today, id: ex!.id, score, total, secs }); });
 }
 
 // ---------- progress ----------
@@ -1004,7 +1039,9 @@ function runProfile() {
     <h3>Recent rated results</h3>
     ${rated.length ? `<table>${rated.slice(0, 10).map(r => `<tr><td>${new Date(r.t).toLocaleDateString()}</td><td>${r.type}</td><td>${Math.round(r.score * 100)}%</td><td>${r.delta >= 0 ? '+' : ''}${r.delta}</td></tr>`).join('')}</table>` : '<p class="meta">Switch to Rated mode to start a rating.</p>'}
     <p class="meta">Progress is saved in this browser only (prototype).</p>
-    <button class="ghost" id="reset">Reset my progress</button>`);
+    <button class="ghost" id="reset">Reset my progress</button>
+    <div id="beta"></div>`);
+  renderBeta();
   $('#reset').onclick = () => {
     const b = $('#reset');
     if (b.dataset.sure) { localStorage.removeItem(KEY); location.reload(); }
@@ -1012,8 +1049,135 @@ function runProfile() {
   };
 }
 
+// ---------- beta study (January 2027) ----------
+const fmtDate = (t: number) => new Date(t).toLocaleDateString(undefined, { month: 'long', day: 'numeric' });
+function renderBeta() {
+  const el = document.getElementById('beta'); if (!el) return;
+  const p = R.participant();
+  const code = new URLSearchParams(location.search).get('beta') ?? '';
+  if (!p) {
+    el.innerHTML = `<div class="beta"><h3>Beta study</h3>
+      <p class="instr">If you've been given a beta code, you can help test whether this trainer improves chess thinking.</p>
+      <details><summary>What is collected, and your choices</summary>
+        <ul class="small">
+          <li><b>Collected:</b> which exercises you start and finish, your answers' scores and times, your rating, daily challenge results, Calculate or Play decisions, the two assessments, and any problem you report.</li>
+          <li><b>Never collected:</b> your name, email, or IP address. You're identified only by a random code made in this browser.</li>
+          <li><b>Where it goes:</b> to the Elements of Chess server, used only for this study. Results are shared only as group totals.</li>
+          <li><b>How long it's kept:</b> deleted 6 months after your last visit.</li>
+          <li><b>Your choices:</b> taking part is voluntary. You can leave at any time from this page, and everything about you is deleted at once. The trainer works the same either way.</li>
+          <li><b>Under 18:</b> please join only through your school or club, with a parent's or the school's OK.</li>
+        </ul></details>
+      <label class="small"><input type="checkbox" id="b-agree"> I've read this and agree to take part.</label>
+      <div class="row"><input id="b-code" placeholder="Beta code" value="${esc(code)}" autocomplete="off" spellcheck="false"><button class="primary" id="b-join">Join the study</button></div>
+      <p class="small bad" id="b-err"></p></div>`;
+    $('#b-join').onclick = async () => {
+      const err = $('#b-err');
+      if (!($('#b-agree') as HTMLInputElement).checked) { err.textContent = 'Please tick the box to agree first.'; return; }
+      err.textContent = 'Joining…';
+      const msg = await R.join(($('#b-code') as HTMLInputElement).value);
+      if (msg) { err.textContent = msg; return; }
+      renderBeta();
+    };
+    return;
+  }
+  const baseForm = R.formFor(p, 'baseline'), postForm = R.formFor(p, 'post');
+  const opens = R.postOpensAt(p);
+  const resume = assessResume();
+  el.innerHTML = `<div class="beta"><h3>Beta study <span class="meta">· code ${esc(p.cohort)}</span></h3>
+    <table>
+      <tr><th>1. Baseline assessment</th><td>${p.baseline ? `Done ${fmtDate(p.baseline.done)}` : resume?.phase === 'baseline' ? 'In progress' : '<b>Start here, before training</b>'}</td></tr>
+      <tr><th>2. Train as you like</th><td>${p.baseline ? 'Any mode, any time' : 'After the baseline'}</td></tr>
+      <tr><th>3. Final assessment</th><td>${p.post ? `Done ${fmtDate(p.post.done)}` : !p.baseline ? 'After the baseline' : Date.now() >= opens ? (resume?.phase === 'post' ? 'In progress' : '<b>Ready now</b>') : `Opens ${fmtDate(opens)}`}</td></tr>
+    </table>
+    ${!p.baseline ? `<button class="primary" id="b-start">${resume?.phase === 'baseline' ? 'Continue' : 'Start'} the baseline (about 15 minutes)</button>` : ''}
+    ${p.baseline && !p.post && Date.now() >= opens ? `<button class="primary" id="b-start">${resume?.phase === 'post' ? 'Continue' : 'Start'} the final assessment (about 15 minutes)</button>` : ''}
+    <p class="small meta">The assessments use exercises that never appear in training, with no hints or feedback until the end. Thank you for helping!</p>
+    <button class="linkish small" id="b-leave">Leave the study and delete my data</button>
+    <p class="small bad" id="b-err"></p></div>`;
+  const st = document.getElementById('b-start');
+  if (st) st.onclick = () => runAssessment(p.baseline ? 'post' : 'baseline', p.baseline ? postForm : baseForm);
+  $('#b-leave').onclick = async () => {
+    const b = $('#b-leave');
+    if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Click again to leave and delete everything the study has about you'; return; }
+    $('#b-err').textContent = 'Deleting…';
+    if (await R.optOut()) { try { localStorage.removeItem(AKEY); } catch { /* ignore */ } renderBeta(); }
+    else $('#b-err').textContent = 'Couldn\'t reach the study server, so nothing was deleted yet. Please try again when you\'re online.';
+  };
+}
+
+// Assessment: one form, unassisted, no feedback until the end; progress survives a reload.
+type AssessState = { phase: R.Phase; form: FormId; i: number; correct: number; asked: number; secs: number };
+const AKEY = 'vt-assessment-progress';
+const assessResume = (): AssessState | null => { try { return JSON.parse(localStorage.getItem(AKEY) || 'null'); } catch { return null; } };
+function runAssessment(phase: R.Phase, form: FormId) {
+  const f = ASSESS.forms[form];
+  let st = assessResume();
+  if (!st || st.phase !== phase || st.form !== form) st = { phase, form, i: 0, correct: 0, asked: 0, secs: 0 };
+  const saveSt = () => { try { localStorage.setItem(AKEY, JSON.stringify(st)); } catch { /* ignore */ } };
+  retrying = false;
+  current = 'assessment';
+  document.querySelectorAll<HTMLButtonElement>('#nav button').forEach(b => b.classList.remove('on'));
+  const label = phase === 'baseline' ? 'Baseline assessment' : 'Final assessment';
+  if (st.i === 0) {
+    showFen('8/8/8/8/8/8/8/8', 'white');
+    h(`<h2>${label}</h2>
+      <p class="instr">${f.items.length} exercises: read the moves, see them in your head, then answer. There are no hints, no peeking and no feedback until the end, so just do your best. It takes about 15 minutes. If you have to stop, you can continue later from the Progress page.</p>
+      <button class="primary" id="a-go">Begin</button>`);
+    $('#a-go').onclick = () => item();
+  } else item();
+  function item() {
+    const st2 = st!;
+    if (st2.i >= f.items.length) return done();
+    const ex = ASSESS_ITEMS.get(f.items[st2.i]);
+    if (!ex) { st2.i++; saveSt(); return item(); }
+    runLines(ex, (correct, total, secs) => {
+      st2.i++; st2.correct += correct; st2.asked += total; st2.secs += secs; saveSt();
+      R.track('assessment', { phase, form, form_version: f.version, scoring: ASSESS.scoring, item: ex.id, type: ex.type, index: st2.i, correct, total, secs });
+      item();
+    }, { label: `${label} · ${st2.i + 1} of ${f.items.length}` });
+  }
+  function done() {
+    const st2 = st!;
+    R.track('assessment', { phase, form, form_version: f.version, scoring: ASSESS.scoring, score: st2.asked ? st2.correct / st2.asked : 0,
+      correct: st2.correct, asked: st2.asked, secs: st2.secs, items: f.items.length });
+    R.markPhaseDone(phase, form);
+    try { localStorage.removeItem(AKEY); } catch { /* ignore */ }
+    void R.flush();
+    showFen('8/8/8/8/8/8/8/8', 'white');
+    h(`<h2>${label}: done</h2>
+      <div class="result"><div class="big">${st2.correct} / ${st2.asked}</div><div class="meta">${Math.round(st2.secs / 60)} minutes</div></div>
+      <p class="instr">${phase === 'baseline' ? `Thank you! Now train however you like. The final assessment opens on ${fmtDate(Date.now() + R.POST_AFTER_DAYS * 864e5)}, with different exercises.` : 'Thank you for finishing the study! Keep training as long as you like.'}</p>
+      <button class="primary" id="again">Start training</button>`);
+    $('#again').onclick = () => go('follow');
+  }
+}
+
+// "Report a problem" on result screens (beta participants only).
+function reportButton(mode: string, id: string) {
+  if (!R.isParticipant()) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'report';
+  wrap.innerHTML = '<button class="linkish small">Report a problem with this exercise</button>';
+  panel.appendChild(wrap);
+  (wrap.firstElementChild as HTMLButtonElement).onclick = () => {
+    wrap.innerHTML = `<textarea maxlength="500" rows="3" placeholder="What looks wrong? (wrong answer, illegal move, unclear question…)"></textarea>
+      <div class="row"><button class="ghost small">Send</button><span class="small meta"></span></div>`;
+    const ta = wrap.querySelector('textarea')!; ta.focus();
+    wrap.querySelector('button')!.onclick = () => {
+      const text = ta.value.trim(); if (!text) return;
+      R.track('report', { mode, id, text: text.slice(0, 500) });
+      void R.flush();
+      wrap.innerHTML = '<span class="small ok">Thanks, sent.</span>';
+    };
+  };
+}
+
 // Silence unused-import warnings for types used only in JSON casts.
 void posFromFen;
 if (__CVC_PREVIEW__) $('#preview').hidden = false;
 renderHeader();
-go(store.source === 'cvc' ? 'course' : 'follow');
+// Beta participants who haven't done the baseline, and anyone arriving with ?beta=CODE,
+// start on the Progress page where the study card is.
+const betaLanding = new URLSearchParams(location.search).has('beta') || (R.isParticipant() && !R.participant()!.baseline);
+go(store.source === 'cvc' ? 'course' : betaLanding ? 'profile' : 'follow');
+R.startSession(current);
