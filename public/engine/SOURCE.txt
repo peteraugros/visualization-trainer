@@ -1,0 +1,35 @@
+Stockfish engine: corresponding source
+======================================
+
+The engine files served here (stockfish.js, stockfish.wasm, stockfish.wasm.js)
+are the unmodified files of the npm package "stockfish.js" version 10.0.2,
+published by Niklas Fiekas (Lichess), licensed under the GNU General Public
+License version 3 (full text: Copying.txt next to the engine files).
+
+Complete corresponding source for exactly that version is offered here:
+
+  stockfish.js-10.0.2-source.tar.gz
+  SHA-256 8b1b313a924bca46ffe702be4f585a3e62f06c39187a11fc051d1bfb1735f930
+
+It is the repository github.com/niklasf/stockfish.js (now
+github.com/lichess-org/stockfish.js) at commit
+e105072e84cf8ee5dd5219e2c5be29c3b8bf8a5a, "stockfish.js: Bump 10.0.2"
+(2019-08-15), the commit that set version 10.0.2. It contains:
+
+  src/          the Stockfish C++ source (multi-variant Stockfish by Daniel
+                Dugovic and the Stockfish developers) and its Makefile
+  build.sh      the exact commands that produce the three engine files
+  preamble.js   the license header prepended to the JavaScript builds
+  Dockerfile    the Emscripten build environment used for the release
+  Copying.txt   the GNU GPL version 3
+
+To rebuild: unpack the archive, then either run ./build.sh with Emscripten
+(fastcomp) and uglify-js installed, or build the Dockerfile image and run it
+with the unpacked folder mounted at /home/builder/stockfish.js.
+
+We have not modified the engine. It runs as a separate program in a web
+worker and exchanges only UCI text commands with the page.
+
+This offer applies to anyone who receives the engine from this site. If this
+archive is ever unavailable, write to the site owner for a copy; it will be
+provided for at least three years after the engine was last served.

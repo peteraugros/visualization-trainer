@@ -64,7 +64,8 @@ POSSIBILITY OF SUCH DAMAGE.
 
 Runs unmodified as a separate program in a web worker (engine/stockfish.js, engine/stockfish.wasm).
 Full license text: engine/Copying.txt
-Corresponding source: https://github.com/nmrugg/stockfish.js/tree/v10.0.2
+Published as the npm package stockfish.js 10.0.2 by Niklas Fiekas (Lichess).
+Corresponding source, hosted here: engine/SOURCE.txt and engine/source/stockfish.js-10.0.2-source.tar.gz
 
 ## Lichess puzzle database, CC0
 https://database.lichess.org/#puzzles
