@@ -11,6 +11,8 @@ import assessmentData from './assessment.json';
 import * as R from './research';
 import { trainingPools, trainingCandidates, type AssessForms } from './pools';
 import { followQuestions } from './questions';
+import { runStep, pathBar, bindPath, type Ctx as LearnCtx, type LearnState, type Twin } from './learn';
+import twinData from './twins.json';
 
 type Base = { id: string; gameUrl: string; lichessRating: number; startFen: string; turn: Color; pieces: number; rating: number };
 // cut: how many plies of the line are shown (the rest, the mate, is for the student to find).
@@ -24,8 +26,9 @@ type RecallEx = Base & { type: 'recall' };
 type CopEx = Base & { type: 'cop'; label: CopLabel; kind?: 'attack' | 'defend' | 'quiet'; checks: number; captures: number; moves: [string, string, number, number][]; line?: { uci: string[]; san: string[] };
   label3?: 'calm' | 'sharp' | 'critical'; pass?: number | null; threat?: string | null; stable?: boolean };
 type Ex = FollowEx | BranchEx | RecallEx | CopEx;
-// Only positions whose label holds at two search depths are used.
-const COP = (copData as unknown as CopEx[]).filter(e => e.stable !== false);
+// Only analysed positions (label3 set by scripts/apply-cop-labels.ts) whose label holds at
+// two search depths are used; the older two-way labels are never served.
+const COP = (copData as unknown as CopEx[]).filter(e => e.label3 !== undefined && e.stable !== false);
 // Quiet positions were all built with one rating, so rated picks could never
 // tell them apart. Rate them by how tempting they are to over-calculate: the
 // more checks and captures on offer, the harder it is to just play.
@@ -47,7 +50,7 @@ Object.assign(DB, trainingPools(DB as unknown as Record<string, { id: string }[]
 
 // ---------- saved progress ----------
 type Result = { t: number; type: string; id: string; score: number; delta: number; rated: boolean };
-type Store = { rating: number; ratedCount: number; mode: 'training' | 'rated'; source: 'lichess' | 'cvc'; cvc: Record<number, number>; history: Result[]; daily: Record<string, { score: number; total: number; secs: number }> };
+type Store = { learn?: LearnState; rating: number; ratedCount: number; mode: 'training' | 'rated'; source: 'lichess' | 'cvc'; cvc: Record<number, number>; history: Result[]; daily: Record<string, { score: number; total: number; secs: number }> };
 const KEY = 'vt-progress-v1';
 const store: Store = Object.assign(
   { rating: 1200, ratedCount: 0, mode: 'training', source: 'lichess', cvc: {}, history: [], daily: {} },
@@ -210,7 +213,7 @@ function go(view: string) {
   if (view === 'follow') runLines(pick(DB.follow));
   else if (view === 'branch') runLines(pick(DB.branch));
   else if (view === 'recall') runRecall(pick(DB.recall));
-  else if (view === 'cop') runCop(pickCop());
+  else if (view === 'cop') runLearn();
   else if (view === 'daily') runDaily();
   else if (view === 'course') runCourse();
   else runProfile();
@@ -434,6 +437,28 @@ function passHtml(ex: CopEx) {
   if (ex.pass <= 12) return `<p class="instr">The pass test: if you could skip your move, your opponent would gain almost nothing. Nothing is threatened.</p>`;
   return `<p class="instr">The pass test: if you could skip your move, your opponent would play${ex.threat ? ` <b>${esc(ex.threat)}</b> and` : ''} gain a lot. That is the threat you had to deal with.</p>`;
 }
+// ---------- Calculate or Play: the learning path (src/learn.ts) ----------
+// Twins are pairs Peter has approved (src/twins.json); none are shown until he has.
+const learnCtx: LearnCtx = {
+  h, panel, ctl, note, esc,
+  show: (fen, o, lm) => showFen(fen, o, lm),
+  shapes: s => cg.setAutoShapes(s),
+  pool: COP, twins: twinData as unknown as Twin[],
+  pick: p => pick(p as CopEx[]),
+  state: () => (store.learn ??= { step: 1, last: [], misses: 0, together: 0 }),
+  save,
+  runTest: () => runCop(pickCop()),
+  // The study server accepts a fixed list of event kinds; learning-path events wait for
+  // a 'learn' kind there (see BACKLOG.md), so nothing is sent for now.
+  track: () => {},
+  chart: (m, named, mine) => scoreChart(m, named, mine),
+  newView: () => { const g = ++viewGen; return () => g === viewGen; },
+};
+function runLearn() {
+  const forced = FORCE && COP.some(e => e.id === FORCE);
+  if (forced) { learnCtx.state().step = 5; return runCop(pickCop()); }
+  runStep(learnCtx);
+}
 const partsHtml = (ps: Part[]) => ps.map(p => `<span class="${p.ok === true ? 'ok' : p.ok === false ? 'bad' : ''}">${esc(p.text)}</span>`).join(' ');
 const copTestHtml = `<ol class="small">${COP_TEST.map(t => `<li>${esc(t)}</li>`).join('')}</ol>`;
 function runCop(ex: CopEx) {
@@ -444,7 +469,7 @@ function runCop(ex: CopEx) {
   showFen(ex.startFen, ex.turn);
   note.textContent = `${toMove(ex.turn)} · you are ${ex.turn}`;
   const t0 = Date.now();
-  h(`<h2>Calculate or play?</h2>
+  h(`${pathBar(learnCtx, 5)}<h2>Calculate or play?</h2>
     <p class="meta">Exercise rating ${ex.rating}${modeTag()} · ${toMove(ex.turn)}</p>
     <p class="instr">It's your move in a real game. How much danger is in this position?</p>
     <ul class="small scale"><li><b>Calm:</b> nothing is threatened. Play a good, safe move.</li>
@@ -453,6 +478,7 @@ function runCop(ex: CopEx) {
     <div class="choices big3"><button data-c="play">Calm</button><button data-c="sharp">Sharp</button><button data-c="calculate">Critical</button></div>
     <p class="hint">Decide fast, the way you would at the board. You'll play a move next.</p>
     <details class="howto"><summary>How to decide</summary>${copTestHtml}</details>`);
+  bindPath(learnCtx);
   panel.querySelectorAll<HTMLButtonElement>('.choices button').forEach(b => (b.onclick = () => chosen(b.dataset.c as CopEx['label'])));
 
   function chosen(choice: CopEx['label']) {

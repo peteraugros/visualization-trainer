@@ -1,5 +1,6 @@
 // Phase 1 checks from the teaching spec (section 8), run with `npm test`.
 // Feedback wording, forced moves, training difficulty and Calculate or Play labels.
+import copAll from '../src/cop.json';
 import { callVerdict, headline, firstProblem, whySentence, sequenceResult, onlyMove, reviewCop } from '../src/explain';
 import { classify, stableLabel, hangingPiece, forcedDraw } from '../src/labels';
 import { trainingCandidates } from '../src/pools';
@@ -74,6 +75,16 @@ const mv = (e: C, san: string) => e.moves.find(m => m[1] === san)!;
   check('call: sharp for critical earns half', callVerdict('sharp', 'calculate').pts === 0.5 && callVerdict('calculate', 'sharp').pts === 0.5);
   check('call: calm confused with sharp or critical earns nothing', callVerdict('play', 'sharp').pts === 0 && callVerdict('calculate', 'play').pts === 0);
   check('call: the half-right message says calculating was right', /did need calculation/.test(callVerdict('sharp', 'calculate').text));
+}
+// Danger signs (src/signs.ts): the checklist answers come from the board and stored analysis.
+{
+  const { signsOf } = await import('../src/signs');
+  const by = (id: string) => (copAll as unknown as any[]).find(e => e.id === id);
+  const p1 = signsOf(by('10jZz-before'));
+  check('signs: P1 has their threat Rxf6 and the loose piece on h6', p1.signs.includes('their-threat') && p1.threat === 'Rxf6' && p1.mine === 'h6', JSON.stringify(p1));
+  check('signs: a capture that loses is not a loose piece', signsOf(by('1098a-before')).theirs === null);
+  const calm = (copAll as unknown as any[]).filter(e => e.label3 === 'calm' && e.stable);
+  check('signs: every calm position shows nothing urgent', calm.every(e => signsOf(e).signs.join() === 'nothing-urgent'), String(calm.length));
 }
 // Labels: unit rules.
 {

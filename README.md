@@ -31,6 +31,13 @@ dashboard, privacy and retention rules are documented in the dayknight repo at
 
 Unit tests: `npm test` (uses the pinned `tsx` devDependency).
 
+**Calculate or Play teaching path** (`src/learn.ts`, `src/signs.ts`): five steps (Show,
+Together, Try, Mix, Test) built on a four-question checklist (kings, loose pieces, their
+threat, my forcing moves). Every position-specific sentence is computed from the board and
+the stored engine analysis. A wrong call opens the help panel (Try again, three hints, Show
+me why, Show the answer, One like this). Moving up: 4 of the last 5 calls right without
+hints; two misses in a row go back to Together. The path bar lets anyone jump to any step.
+
 **Questions** (`src/questions.ts`, applied by `npx tsx scripts/build-questions.ts`): Follow and
 Branches questions must need the board. No square named in a question or accepted as an answer may
 appear in the moves shown, there are no check/checkmate questions, and some Follow lines stop before
