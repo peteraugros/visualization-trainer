@@ -14,3 +14,4 @@ Review this list in February against the January study results.
 | 2026-12-24 | Board accessibility: keyboard square entry for the answer board | review | |
 | 2026-12-24 | dayknight: rewrite the 7 stale email-login tests for username login | test baseline | Test-only change; see dayknight md/test-baseline.md |
 | 2026-12-24 | dayknight: unique join codes per test worker, so Jest can run in parallel again | test baseline | Serial run is the baseline for now |
+| 2026-12-24 | dayknight CI: add a dummy RESEND_API_KEY and build the test DB with migrate.js, so GitHub Actions runs the suite (red for 30+ runs) | test baseline | Reliability fix; allowed under the freeze if Peter wants it before February |
