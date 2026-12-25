@@ -19,6 +19,7 @@ nav button, .seg button { background: none; border: 0; padding: 6px 10px; border
 nav button:hover, .seg button:hover { color: var(--fg); background: var(--bg); }
 nav button.on { color: var(--fg); background: var(--bg); font-weight: 600; }
 .right { margin-left: auto; display: flex; gap: 14px; align-items: center; }
+[hidden] { display: none !important; } /* B11: display rules must never unhide a hidden element */
 .seg { display: flex; background: var(--bg); border-radius: 10px; padding: 3px; }
 .seg button.on { background: var(--card); color: var(--fg); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.12); }
 .rating { display: flex; flex-direction: column; align-items: center; line-height: 1.1; }
@@ -37,7 +38,7 @@ h3 { margin: 20px 0 6px; font-size: 16px; }
 .q { font-weight: 600; font-size: 18px; margin: 14px 0 4px; }
 .moves { font: 600 19px/1.6 ui-monospace, "SF Mono", Menlo, monospace; background: var(--bg); border-radius: 10px; padding: 10px 14px; margin: 8px 0; }
 .moves.side { font-size: 17px; }
-.lbl { display: block; font: 600 11px system-ui, sans-serif; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.lbl { display: block; font: 600 12px system-ui, sans-serif; color: var(--muted); } /* never change the case: it holds chess notation (B9) */
 button.primary, button.ghost, .choices button, .replay button, .stepper button {
   font: inherit; border-radius: 10px; cursor: pointer; padding: 9px 16px; margin: 10px 8px 0 0; border: 1px solid var(--line); background: var(--card); color: var(--fg);
 }

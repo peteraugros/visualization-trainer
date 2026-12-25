@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "tsx scripts/test-explain.ts && tsx scripts/test-assessment.ts",
+    "test": "tsx scripts/test-explain.ts && tsx scripts/test-assessment.ts && tsx scripts/test-questions.ts && tsx scripts/test-phase1.ts",
     "dev": "vite",
     "build": "vite build",
     "exercises": "tsx scripts/build-exercises.ts",

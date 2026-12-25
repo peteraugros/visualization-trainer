@@ -91,11 +91,13 @@ export function lineFromSans(fen: string, sans: string[]): Line | null {
 export type CopReview = {
   callOk: boolean; firstOk: boolean;
   continuation: 'clean' | 'corrected' | 'shown' | 'none';
-  error: 'none' | 'recognition' | 'first-move' | 'continuation';
+  error: 'none' | 'blunder' | 'recognition' | 'first-move' | 'continuation';
 };
-export function reviewCop(callOk: boolean, firstOk: boolean, misses: number | null, shown: boolean): CopReview {
+// misses is null when there was no continuation to score (none, or only forced moves).
+// A blunder outranks a wrong call: it is what the player most needs to hear about.
+export function reviewCop(callOk: boolean, firstOk: boolean, misses: number | null, shown: boolean, blunder = false): CopReview {
   const continuation = misses === null ? 'none' : misses === 0 ? 'clean' : shown ? 'shown' : 'corrected';
-  const error = !callOk ? 'recognition' : !firstOk ? 'first-move' : continuation === 'corrected' || continuation === 'shown' ? 'continuation' : 'none';
+  const error = blunder ? 'blunder' : !callOk ? 'recognition' : !firstOk ? 'first-move' : continuation === 'corrected' || continuation === 'shown' ? 'continuation' : 'none';
   return { callOk, firstOk, continuation, error };
 }
 
@@ -164,3 +166,70 @@ export const COP_TEST = [
   'Do any of your checks or captures win something after your opponent\'s best reply, rather than just trade?',
   'If either answer is yes and only one move deals with it, calculate. If your forcing moves are only trades and nothing is threatened, play a sound move.',
 ];
+
+// ---------- Phase 1 feedback (teaching spec, section 3) ----------
+// A move losing at least this many points is a serious mistake (a blunder): it is
+// addressed before anything else about the attempt.
+export const BLUNDER = 20;
+
+export type Part = { text: string; ok: boolean | null };
+// B1: the call and the move are judged separately, each with its own colour.
+export function headline(callOk: boolean, moveOk: boolean, mySan: string, bestSan: string,
+  wrongCall = 'Not this time: this position needed calculation.'): Part[] {
+  const call: Part = callOk ? { text: 'Right call.', ok: true } : { text: wrongCall, ok: false };
+  if (moveOk) return [call, { text: callOk ? `${mySan} is right.` : `But ${mySan} is right.`, ok: true }];
+  return [call, { text: callOk ? `But ${mySan} isn't the move.` : `${mySan} isn't the move either.`, ok: false }, { text: `The move was ${bestSan}.`, ok: null }];
+}
+
+// B4: the only legal move, or null when there is a choice.
+export function onlyMove(fen: string): string | null {
+  const ms = posFromFen(fen).c.moves({ verbose: true });
+  return ms.length === 1 ? ms[0].from + ms[0].to + (ms[0].promotion ?? '') : null;
+}
+
+// B3: the first thing to say about the player's move. A blunder comes first, described
+// by what the engine's line actually does (material, or mate), never as "you thought
+// too much". `line` is the opponent's reply and the engine continuation after it.
+export function firstProblem(fen: string, mine: ScoredMove, best: ScoredMove, lineAfter: string[] | null): { kind: 'blunder' | 'none'; text: string } {
+  if (mine[3] < BLUNDER) return { kind: 'none', text: '' };
+  const me = posFromFen(fen).turn;
+  const L = lineAfter && lineAfter.length ? lineFromSans(fen, [mine[1], ...lineAfter]) : null;
+  if (L) {
+    const end = posFromFen(L.fens[L.fens.length - 1]);
+    const shown = L.san.slice(1).join(' ');
+    if (end.isCheckmate() && end.turn === me) return { kind: 'blunder', text: `Your ${mine[1]} is a serious mistake: it allows checkmate (${shown}).` };
+    const mat = materialChange(fen, L.fens[L.fens.length - 1], me);
+    if (mat.net < 0) return { kind: 'blunder', text: `Your ${mine[1]} is a serious mistake. After ${L.san[1]}, ${mat.text} (engine line: ${shown}).` };
+  }
+  const cons = consequence(best[2], mine[2]);
+  return { kind: 'blunder', text: `Your ${mine[1]} is a serious mistake.${cons ? ' ' + cons : ''}` };
+}
+
+// B5 and B6: why a move fails, from the engine's reply and line. The evaluations shown
+// are always the stored ones (one number per move everywhere). A move the player never
+// played is worded as a "what if".
+export function whySentence(o: { mySan: string; replySan: string; replyIs: string; line: string; material: string;
+  beforeCp: number | null; afterCp: number; hypothetical?: boolean; oppMate?: boolean; lineComplete?: boolean; beforeMate?: number | null }): string {
+  const lead = o.hypothetical ? `If you had played ${o.mySan}, your opponent has ${o.replySan}` : `After ${o.mySan}, you overlooked ${o.replySan}`;
+  const evalTxt = o.beforeCp !== null ? ` ${evalNote(o.beforeCp, o.afterCp)}` : '';
+  if (/#/.test(o.replySan)) return `${lead}, which is checkmate.`;
+  if (o.oppMate) return `${lead}${o.replyIs}. Stockfish finds a forced checkmate for your opponent: ${o.line}${o.lineComplete ? '' : '…'}`;
+  if (o.beforeMate) return `You had a forced mating sequence (Stockfish: mate in ${o.beforeMate}), and ${o.mySan} misses it. ${o.beforeCp !== null ? consequence(o.beforeCp, o.afterCp) : ''}${evalTxt}`.trim();
+  const matTxt = o.material ? ` In the engine's line (${o.line}) ${o.material}.` : '';
+  const cons = o.beforeCp !== null ? consequence(o.beforeCp, o.afterCp) : '';
+  if (!matTxt && !cons) return '';
+  return `${lead}${o.replyIs}.${matTxt}${cons ? ' ' + cons : ''}${evalTxt}`;
+}
+
+// B7: what a played-through sequence achieved, as a sentence. A defence is judged by
+// whether it holds, not by the material count wherever the line happened to stop.
+export function sequenceResult(kind: string | undefined, startFen: string, endFen: string, me: Color, bestCp: number, secondCp: number): string {
+  const end = posFromFen(endFen);
+  if (end.isCheckmate()) return end.turn === me ? 'You were mated.' : 'It ends in checkmate.';
+  if (kind === 'defend') {
+    const other = band(secondCp);
+    return `You survive: the position stays ${band(bestCp)}, while every other first move ${other === 'losing' ? 'loses' : `leaves you ${other}`}.`;
+  }
+  const mat = materialChange(startFen, endFen, me);
+  return mat.text ? `${mat.text[0].toUpperCase()}${mat.text.slice(1)}.` : 'Material stays level.';
+}

@@ -5,19 +5,28 @@ import copData from './cop.json';
 import book from '@cvc-book';
 import { formatLine, finalQuestions, playLine, posFromFen, type Q, type Line } from './chesslogic';
 import { analyse, warmEngine, winPct, type Eval } from './engine';
-import { materialChange, consequence, evalNote, lineFromSans, reviewCop, scoreShape, forcingReport, COP_TEST, CLOSE, type ScoredMove } from './explain';
+import { materialChange, lineFromSans, reviewCop, scoreShape, forcingReport, COP_TEST, CLOSE, BLUNDER, headline, onlyMove, firstProblem, whySentence, sequenceResult, type ScoredMove, type Part } from './explain';
 import assessmentData from './assessment.json';
 import * as R from './research';
-import { trainingPools, type AssessForms } from './pools';
+import { trainingPools, trainingCandidates, type AssessForms } from './pools';
+import { followQuestions } from './questions';
 
 type Base = { id: string; gameUrl: string; lichessRating: number; startFen: string; turn: Color; pieces: number; rating: number };
-type FollowEx = Base & { type: 'follow'; line: Line; questions: Q[]; daily?: string };
+// cut: how many plies of the line are shown (the rest, the mate, is for the student to find).
+type FollowEx = Base & { type: 'follow'; line: Line; cut?: number; questions: Q[]; daily?: string };
 type BranchEx = Base & { type: 'branch'; main: Line; side: Line; branchPly: number; questions: Q[] };
 type RecallEx = Base & { type: 'recall' };
 // moves: [uci, san, centipawns for the side to move, win-chance loss vs best]
-type CopEx = Base & { type: 'cop'; label: 'calculate' | 'play'; kind?: 'attack' | 'defend' | 'quiet'; checks: number; captures: number; moves: [string, string, number, number][]; line?: { uci: string[]; san: string[] } };
+// label3 (src/labels.ts): calm -> 'play', critical -> 'calculate', sharp -> kept for a later level.
+// pass: points the opponent would gain if you could skip your move (null when in check);
+// threat: the opponent's best move in that case. stable: same label at two search depths.
+type CopEx = Base & { type: 'cop'; label: 'calculate' | 'play'; kind?: 'attack' | 'defend' | 'quiet'; checks: number; captures: number; moves: [string, string, number, number][]; line?: { uci: string[]; san: string[] };
+  label3?: 'calm' | 'sharp' | 'critical'; pass?: number | null; threat?: string | null; stable?: boolean };
 type Ex = FollowEx | BranchEx | RecallEx | CopEx;
-const COP = copData as unknown as CopEx[];
+// Only Calm and Critical positions whose label holds at two depths are used for now;
+// Sharp positions wait for a later level (teaching spec 6.4).
+const COP = (copData as unknown as (CopEx | (Omit<CopEx, 'label'> & { label: 'sharp' }))[])
+  .filter((e): e is CopEx => e.stable !== false && e.label !== 'sharp');
 // Quiet positions were all built with one rating, so rated picks could never
 // tell them apart. Rate them by how tempting they are to over-calculate: the
 // more checks and captures on offer, the harder it is to just play.
@@ -125,13 +134,18 @@ function record(ex: Ex, score: number, unrated = false, extra: Record<string, un
     ...extra, assisted: !!extra.assisted || retrying });
   return delta;
 }
+// Browser tests only (dev server): ?ex=<id> always serves that exercise when it is in the pool.
+const FORCE = import.meta.env.DEV ? new URLSearchParams(location.search).get('ex') : null;
 function pick<T extends Ex>(pool: T[]): T {
+  const forced = FORCE ? pool.find(e => e.id === FORCE) : undefined;
+  if (forced) return forced;
   const recent = new Set(store.history.slice(0, 60).map(r => r.id));
-  let cands = pool.filter(e => !recent.has(e.id));
-  if (!cands.length) cands = pool;
+  let cands: T[];
   if (isRated()) {
+    cands = pool.filter(e => !recent.has(e.id));
+    if (!cands.length) cands = pool;
     cands = [...cands].sort((a, b) => Math.abs(a.rating - store.rating) - Math.abs(b.rating - store.rating)).slice(0, 12);
-  }
+  } else cands = trainingCandidates(pool, store.rating, recent); // B12: near or below your level
   return cands[Math.floor(Math.random() * cands.length)];
 }
 
@@ -141,6 +155,8 @@ function pick<T extends Ex>(pool: T[]): T {
 // (always between 20% and 80%).
 const copRecent: CopEx['label'][] = [];
 function pickCop(): CopEx {
+  const forced = FORCE ? COP.find(e => e.id === FORCE) : undefined;
+  if (forced) return forced;
   const recent = copRecent.slice(-8);
   const lean = recent.reduce((a, l) => a + (l === 'calculate' ? 1 : -1), 0); // positive: calculate has been more common
   const pPlay = Math.max(0.2, Math.min(0.8, 0.5 + 0.075 * lean));
@@ -200,7 +216,7 @@ function go(view: string) {
 
 // ---------- follow the moves & branches ----------
 function linesHtml(ex: FollowEx | BranchEx) {
-  if (ex.type === 'follow') return `<div class="moves">${esc(formatLine(ex.line.san, ex.turn))}</div>`;
+  if (ex.type === 'follow') return `<div class="moves">${esc(formatLine(ex.line.san.slice(0, ex.cut ?? ex.line.san.length), ex.turn))}${ex.cut ? ' …' : ''}</div>`;
   return `<div class="moves"><span class="lbl">Main line</span>${esc(formatLine(ex.main.san, ex.turn))}</div>
     <div class="moves side"><span class="lbl">Side line · instead of ${esc(formatLine(ex.main.san.slice(ex.branchPly, ex.branchPly + 1), ex.turn, ex.branchPly))}</span>${esc(formatLine(ex.side.san.slice(ex.branchPly), ex.turn, ex.branchPly))}</div>
     <p class="hint">The side line starts from the same position, after ${esc(formatLine(ex.main.san.slice(0, 1), ex.turn))}. Keep both lines separate in your head.</p>`;
@@ -214,19 +230,23 @@ function runLines(ex: FollowEx | BranchEx, onDone?: (score: number, total: numbe
   const t0 = Date.now();
   h(`<h2>${title}</h2>
     <p class="meta">${assess ? `${ex.type === 'follow' ? 'Follow the moves' : 'Branches'} · no hints in the assessment` : `Exercise rating ${ex.rating}${modeTag()}`} · ${toMove(ex.turn)}</p>
-    <p class="instr">Study the position. Read the moves below and play them out <b>in your head</b>. The board won't move.</p>
-    ${linesHtml(ex)}
+    <p class="instr">Study the position. Read the moves below and play them out <b>in your head</b>. The board won't move. The moves disappear when the questions start.</p>
+    ${linesHtml(ex)}${ex.type === 'follow' && ex.cut ? '<p class="hint">The line stops before the end: you will be asked to find the finish.</p>' : ''}
     <button class="primary" id="go">I've got it. Ask me</button>`);
   $('#go').onclick = () => ask(0, 0, false);
+  let showedMoves = false; // Training hint: the moves were shown again during the questions
 
   function ask(i: number, correct: number, peeked: boolean) {
-    if (i >= ex.questions.length) return finish(correct, peeked);
+    if (i >= ex.questions.length) return finish(correct, peeked || showedMoves);
     const q = ex.questions[i];
-    const peekBtn = isRated() || assess ? '' : `<button class="ghost" id="peek">Peek at the starting position</button>`;
-    const head = `<h2>${title}</h2><p class="meta">Question ${i + 1} of ${ex.questions.length}</p>${linesHtml(ex)}<p class="q">${esc(q.prompt)}</p>`;
+    const hints = isRated() || assess ? '' : `<button class="ghost" id="peek">Peek at the starting position</button>${showedMoves ? '' : '<button class="ghost" id="showmoves">Show the moves (hint)</button>'}`;
+    // The moves are hidden during the questions, so they have to be seen, not read.
+    const head = `<h2>${title}</h2><p class="meta">Question ${i + 1} of ${ex.questions.length}</p><div id="mvs">${showedMoves ? linesHtml(ex) : ''}</div><p class="q">${esc(q.prompt)}</p>`;
+    const peekBtn = hints;
     const next = (ok: boolean) => {
       // The assessment gives no feedback until the whole form is done.
-      $('#fb').innerHTML = assess ? '<span class="meta">Answer recorded.</span>' : ok ? '<span class="ok">Correct</span>' : `<span class="bad">Not quite: the answer is ${esc(q.answer)}</span>`;
+      const ans = q.kind === 'square' && q.answers && q.answers.length > 1 ? q.answers.join(' or ') : q.answer;
+      $('#fb').innerHTML = assess ? '<span class="meta">Answer recorded.</span>' : ok ? '<span class="ok">Correct</span>' : `<span class="bad">Not quite: the answer is ${esc(ans)}</span>`;
       const btn = document.createElement('button');
       btn.className = 'primary'; btn.textContent = i + 1 < ex.questions.length ? 'Next question' : 'See results';
       btn.onclick = () => ask(i + 1, correct + (ok ? 1 : 0), peeked);
@@ -238,8 +258,9 @@ function runLines(ex: FollowEx | BranchEx, onDone?: (score: number, total: numbe
       let answered = false;
       blankBoard(ex.turn, k => {
         if (answered) return; answered = true; onSquare = null;
-        const ok = k === q.answer;
-        cg.setAutoShapes(assess ? [circle(k, 'blue')] : ok ? [circle(k, 'green')] : [circle(k, 'red'), circle(q.answer as Key, 'green')]);
+        const right = (q.answers ?? [q.answer]) as Key[];
+        const ok = right.includes(k);
+        cg.setAutoShapes(assess ? [circle(k, 'blue')] : ok ? [circle(k, 'green')] : [circle(k, 'red'), ...right.map(r => circle(r, 'green'))]);
         next(ok);
       });
     } else {
@@ -255,6 +276,8 @@ function runLines(ex: FollowEx | BranchEx, onDone?: (score: number, total: numbe
         next(ok);
       }));
     }
+    const sm = document.getElementById('showmoves');
+    if (sm) sm.onclick = () => { showedMoves = true; $('#mvs').innerHTML = linesHtml(ex); sm.remove(); };
     const pk = document.getElementById('peek');
     if (pk) pk.onclick = () => {
       peeked = true;
@@ -262,7 +285,10 @@ function runLines(ex: FollowEx | BranchEx, onDone?: (score: number, total: numbe
       showFen(ex.startFen, ex.turn);
       note.textContent = 'Peeking (training only)';
       pk.textContent = 'Hide it again';
-      pk.onclick = () => { blankBoard(ex.turn, saved ?? (() => {})); note.textContent = 'Answer board'; pk.remove(); };
+      const hide = () => { blankBoard(ex.turn, saved ?? (() => {})); note.textContent = 'Answer board'; pk.remove(); };
+      pk.onclick = hide;
+      // A click on the board while peeking hides the position and is taken as the answer.
+      if (saved) onSquare = k => { hide(); saved(k); };
     };
   }
 
@@ -271,12 +297,12 @@ function runLines(ex: FollowEx | BranchEx, onDone?: (score: number, total: numbe
     const secs = Math.round((Date.now() - t0) / 1000);
     const score = correct / total;
     if (assess) { onDone?.(correct, total, secs); return; } // the assessment keeps its own record
-    const delta = record(ex, score, false, { secs, assisted: peeked });
+    const delta = record(ex, score, false, { secs, assisted: peeked, show_moves: showedMoves });
     if (!retrying) onDone?.(correct, total, secs);
     const lines: [string, Line][] = ex.type === 'follow' ? [['the line', ex.line]] : [['the main line', ex.main], ['the side line', ex.side]];
     h(`<h2>${title}</h2>
       <div class="result"><div class="big">${correct} / ${total}</div>
-      <div>${ratingLine(delta, peeked ? 'Training (you peeked, that\'s fine here)' : 'Training: switch to Rated to count it')}</div>
+      <div>${ratingLine(delta, peeked ? 'Training (you used a hint, that\'s fine here)' : 'Training: switch to Rated to count it')}</div>
       <div class="meta">${secs} s</div></div>
       ${ex.daily ? `<button class="ghost" id="share">Copy my result</button>` : ''}
       <p class="instr">Now watch it on the board:</p>
@@ -398,6 +424,15 @@ function scoreChart(moves: ScoredMove[], named: boolean, mine?: string) {
   return `<div class="scores${named ? '' : ' anon'}">${top.map(row).join('')}${extra ? '<div class="meta">…</div>' + row(extra) : ''}
     ${moves.length > top.length ? `<div class="meta">${moves.length - top.length} more move${moves.length - top.length === 1 ? '' : 's'}, all lower</div>` : ''}</div>`;
 }
+// The pass test, in words: what the opponent would do if you could skip your move.
+function passHtml(ex: CopEx) {
+  // In an attack, a big number can just mean the opponent would use a free move to
+  // defend, so the sentence is only shown where it means a threat (or its absence).
+  if (ex.pass === undefined || ex.pass === null || ex.kind === 'attack') return '';
+  if (ex.pass <= 12) return `<p class="instr">The pass test: if you could skip your move, your opponent would gain almost nothing. Nothing is threatened.</p>`;
+  return `<p class="instr">The pass test: if you could skip your move, your opponent would play${ex.threat ? ` <b>${esc(ex.threat)}</b> and` : ''} gain a lot. That is the threat you had to deal with.</p>`;
+}
+const partsHtml = (ps: Part[]) => ps.map(p => `<span class="${p.ok === true ? 'ok' : p.ok === false ? 'bad' : ''}">${esc(p.text)}</span>`).join(' ');
 const copTestHtml = `<ol class="small">${COP_TEST.map(t => `<li>${esc(t)}</li>`).join('')}</ol>`;
 function runCop(ex: CopEx) {
   const gen = ++viewGen;
@@ -409,8 +444,8 @@ function runCop(ex: CopEx) {
   const t0 = Date.now();
   h(`<h2>Calculate or play?</h2>
     <p class="meta">Exercise rating ${ex.rating}${modeTag()} · ${toMove(ex.turn)}</p>
-    <p class="instr">It's your move in a real game. Does this position call for <b>concrete calculation</b>, or is it a position for a <b>normal move</b> and a quick safety check?</p>
-    <div class="choices big2"><button data-c="calculate">Calculate</button><button data-c="play">Play</button></div>
+    <p class="instr">It's your move in a real game. Is this a <b>critical</b> moment, where one move matters and you should stop and calculate? Or is it <b>calm</b>, where a good, safe move is enough?</p>
+    <div class="choices big2"><button data-c="calculate">Critical: calculate</button><button data-c="play">Calm: just play</button></div>
     <p class="hint">Decide fast, the way you would at the board. You'll play a move next.</p>
     <details class="howto"><summary>How to decide</summary>${copTestHtml}</details>`);
   panel.querySelectorAll<HTMLButtonElement>('.choices button').forEach(b => (b.onclick = () => chosen(b.dataset.c as CopEx['label'])));
@@ -420,7 +455,7 @@ function runCop(ex: CopEx) {
     const okChoice = choice === ex.label;
     const why = ex.label === 'calculate'
       ? 'This is a critical moment: one move is far better than everything else.'
-      : 'This is a quiet position: several moves are about equally good.';
+      : 'This is a calm position: several moves are about equally good, and nothing is threatened.';
     h(`<h2>Calculate or play?</h2>
       <p class="meta">${toMove(ex.turn)} · decided in ${decideSecs} s</p>
       <p class="${okChoice ? 'ok' : 'bad'}">${okChoice ? 'Right.' : 'Not this time.'}</p>
@@ -458,16 +493,18 @@ function runCop(ex: CopEx) {
     let fen = ex.startFen;
     const sans: string[] = [];
     let played = 0, userMoves = 0, misses = 0, onLine = true, shown = false;
+    let scored = 0; // the player's continuation moves that had a real choice (B4)
+    let wrongStart: string[] | null = null; // B2: the player's own first move and the reply that punishes it
     let firstMiss = sum.okMove ? -2 : -1; // ply before the first mistake (-1: the start; -2: none)
-    const opp: Color = ex.turn === 'white' ? 'black' : 'white';
     warmEngine();
+    const mySan = sanOf(ex.startFen, firstUci);
     h(`<h2>Finish it</h2>
       <p class="meta">${toMove(ex.turn)}${modeTag()}</p>
-      <p class="${sum.okChoice ? 'ok' : 'bad'}">${sum.okChoice ? 'Right call.' : 'Not this time: this position needed calculation.'}
-        ${sum.okMove ? ` ${esc(sanOf(ex.startFen, firstUci))} is right.` : ` The move was ${esc(sum.best[1])}.`}</p>
-      <p class="instr">Now play the ${ex.kind === 'defend' ? 'defence' : 'combination'} through to the end. Your opponent answers with the best replies.</p>
+      <p id="ft-head">${partsHtml(headline(sum.okChoice, sum.okMove, mySan, sum.best[1]))}</p>
+      <p class="instr" id="ft-instr">${sum.okMove ? `Now play the ${ex.kind === 'defend' ? 'defence' : 'combination'} through to the end. Your opponent answers with the best replies.` : 'First, see what your move runs into.'}</p>
       <div class="ftmoves" id="ft-moves"></div>
-      <p id="ft-msg" class="q"></p>`);
+      <p id="ft-msg" class="q"></p>
+      <div id="ft-act"></div>`);
     const alive = () => live() && !!document.getElementById('ft-msg');
     const msg = (t: string, cls = 'q') => { const el = document.getElementById('ft-msg'); if (el) { el.className = cls; el.innerHTML = t; } };
     const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -482,10 +519,35 @@ function runCop(ex: CopEx) {
       const el = document.getElementById('ft-moves'); if (el) el.textContent = formatLine(sans, ex.turn);
     }
 
-    apply(sum.okMove ? firstUci : line[0]);
-    userMoves = 1;
-    onLine = (sum.okMove ? firstUci : line[0]) === line[0];
-    void opponent();
+    void (async () => {
+      if (!sum.okMove) {
+        // B2: play the player's real move and the reply that punishes it, then go back.
+        apply(firstUci);
+        let reply = '';
+        if (!posFromFen(fen).isEnd()) {
+          msg('Your opponent is answering…', 'hint');
+          const e = await analyse(fen, 700);
+          if (!alive()) return;
+          if (e && e.best) { await sleep(400); if (!alive()) return; apply(e.best); reply = sans[1]; }
+        }
+        wrongStart = [...sans];
+        msg(reply ? `After ${esc(mySan)}, your opponent plays <b>${esc(reply)}</b>. That's why ${esc(mySan)} isn't the move.` : `${esc(mySan)} isn't the move.`, 'bad');
+        const act = document.getElementById('ft-act');
+        if (!act) return;
+        act.innerHTML = `<button class="primary" id="ft-go">Show me the right move</button>`;
+        await new Promise<void>(r => { $('#ft-go').onclick = () => r(); });
+        if (!alive()) return;
+        act.innerHTML = '';
+        fen = ex.startFen; sans.length = 0; played = 0;
+        cg.set({ fen, lastMove: undefined, check: false });
+        const ins = document.getElementById('ft-instr');
+        if (ins) ins.textContent = `The move was ${sum.best[1]}. Now play the ${ex.kind === 'defend' ? 'defence' : 'combination'} through to the end. Your opponent answers with the best replies.`;
+      }
+      apply(sum.okMove ? firstUci : line[0]);
+      userMoves = 1;
+      onLine = (sum.okMove ? firstUci : line[0]) === line[0];
+      void opponent();
+    })();
 
     async function opponent() {
       if (!alive()) return;
@@ -517,6 +579,16 @@ function runCop(ex: CopEx) {
           if (!e || !e.best || !forcingMove(fen, e.best)) return done();
         }
       }
+      // B4: an only legal move is played for the player and never scored.
+      const forced = onlyMove(fen);
+      if (forced) {
+        msg(`Only legal move: ${esc(sanOf(fen, forced))}.`, 'hint');
+        await sleep(700);
+        if (!alive()) return;
+        apply(forced); userMoves++;
+        if (onLine && line[played - 1] !== forced) onLine = false;
+        return opponent();
+      }
       let tries = 0;
       const enable = () => {
         cg.set({ fen, turnColor: ex.turn, movable: { color: ex.turn, dests: posFromFen(fen).dests(), showDests: true,
@@ -529,6 +601,7 @@ function runCop(ex: CopEx) {
       async function onMove(o: Key, d: Key) {
         cg.set({ movable: { color: undefined, dests: new Map() } });
         const u = uciFrom(fen, o, d);
+        scored++;
         if (onLine && u === line[played]) { apply(u); userMoves++; msg('Good.', 'ok'); return opponent(); }
         msg('Checking your move…', 'hint');
         const before = await analyse(fen, 700);
@@ -574,12 +647,15 @@ function runCop(ex: CopEx) {
 
     function done() {
       if (!alive()) return;
-      report(sum, { sans, misses, endFen: fen, shown, firstMiss });
+      report(sum, { sans, misses, endFen: fen, shown, firstMiss, scored, wrongStart });
     }
   }
 
-  function report(sum: CopSummary, follow: { sans: string[]; misses: number; endFen: string; shown: boolean; firstMiss: number } | null) {
+  function report(sum: CopSummary, fol: { sans: string[]; misses: number; endFen: string; shown: boolean; firstMiss: number; scored: number; wrongStart: string[] | null } | null) {
     const { okChoice, okMove, mine, best, orig, dest } = sum;
+    // A continuation made only of forced moves is not scored (B4).
+    const follow = fol && fol.scored === 0 && fol.misses === 0 ? null : fol;
+    const blunder = !!mine && !okMove && mine[3] >= BLUNDER; // B3
     // Finishing earns 1 if clean, 0.5 after one correction, 0 once a move had to
     // be shown. If the first move was missed, the key move was shown to start the
     // sequence, so the finish is worth at most half.
@@ -587,18 +663,13 @@ function runCop(ex: CopEx) {
     const finishScore = follow && !okMove ? Math.min(finishRaw, 0.5) * (follow.misses === 0 ? 1 : 0) : finishRaw;
     const points = (okChoice ? 1 : 0) + (okMove ? 1 : 0) + finishScore;
     const outOf = follow ? 3 : 2;
-    const rv0 = reviewCop(okChoice, okMove, follow ? follow.misses : null, !!follow?.shown);
+    const rv0 = reviewCop(okChoice, okMove, follow ? follow.misses : null, !!follow?.shown, blunder);
     const delta = record(ex, points / outOf, false, { assisted: rv0.continuation === 'shown' || rv0.continuation === 'corrected' });
     R.track('cop', { id: ex.id, label: ex.label, kind: ex.kind ?? null, call_ok: okChoice, first_ok: okMove, continuation: rv0.continuation,
       error: rv0.error, first_miss_ply: follow ? follow.firstMiss : null, points, out_of: outOf, retry: retrying });
-    let copArrows: DrawShape[] = [];
-    if (follow) {
-      cg.setAutoShapes([]);
-    } else {
-      copArrows = [{ orig: best[0].slice(0, 2) as Key, dest: best[0].slice(2, 4) as Key, brush: 'blue' }];
-      if (mine && mine[0] !== best[0]) copArrows.push({ orig, dest, brush: okMove ? 'green' : 'red' });
-      cg.setAutoShapes(copArrows);
-    }
+    // B8: the same arrows on every result: blue for the best move, red or green for yours.
+    const copArrows: DrawShape[] = [{ orig: best[0].slice(0, 2) as Key, dest: best[0].slice(2, 4) as Key, brush: 'blue' }];
+    if (mine && mine[0] !== best[0]) copArrows.push({ orig, dest, brush: okMove ? 'green' : 'red' });
     const good = ex.moves.filter(m => m[3] <= CLOSE);
     let story: string;
     if (ex.kind === 'defend') {
@@ -608,52 +679,55 @@ function runCop(ex: CopEx) {
       const second = ex.moves[1];
       story = `<b>Critical moment.</b> ${esc(best[1])} is the move (${best[2] >= 9000 ? 'Stockfish: ' + pawns(best[2]) : 'engine evaluation ' + pawns(best[2]) + ' for you'}). The next best, ${esc(second[1])}, ${second[2] <= -9000 ? gives(second[2]) : 'only ' + gives(second[2])}.`;
     } else {
-      story = `<b>Quiet position.</b> ${good.length} moves are about as good as the best (see below). A normal move and a safety check were enough; long calculation here mostly burns clock time.`;
+      story = `<b>Calm position.</b> ${good.length} moves are about as good as the best (see below). A normal move and a safety check were enough; long calculation here mostly burns clock time.`;
     }
     const yours = mine
       ? (okMove ? `Your ${esc(mine[1])} is ${mine[0] === best[0] ? (ex.kind === 'defend' ? 'the only move, well found' : 'the best move') : 'a good move'} (engine evaluation ${pawns(mine[2])}).`
-                : `Your ${esc(mine[1])} ${gives(mine[2])}${ex.label === 'play' ? ': even in a quiet position, the safety check matters.' : '.'}`)
+                : `Your ${esc(mine[1])} ${gives(mine[2])}${ex.label === 'play' ? ': even in a calm position, the safety check matters.' : '.'}`)
       : 'That move wasn\'t in the engine\'s list.';
     let finishTxt = '';
-    if (follow) {
-      const endPos = posFromFen(follow.endFen);
-      const mat = materialChange(ex.startFen, follow.endFen, ex.turn);
-      const result = endPos.isCheckmate() ? (endPos.turn === ex.turn ? 'and you were mated' : 'ending in checkmate')
-        : mat.text ? `and ${mat.text}` : 'with material level';
-      finishTxt = `<p class="instr"><b>The sequence:</b> ${esc(formatLine(follow.sans, ex.turn))}, ${result}.
-        ${follow.misses === 0 ? 'You played it through without a slip.' : `You needed ${follow.misses} correction${follow.misses === 1 ? '' : 's'} along the way.`}</p>`;
+    if (fol) {
+      // B7: say what the line achieved (a defence that holds is described as holding).
+      const result = sequenceResult(ex.kind, ex.startFen, fol.endFen, ex.turn, best[2], ex.moves[1]?.[2] ?? best[2]);
+      finishTxt = `<p class="instr"><b>The sequence:</b> ${esc(formatLine(fol.sans, ex.turn))}. ${esc(result)}
+        ${!follow ? 'Every move after the first was forced, so only the first move counts here.' : follow.misses === 0 ? 'You played it through without a slip.' : `You needed ${follow.misses} correction${follow.misses === 1 ? '' : 's'} along the way.`}</p>`;
     }
     // Lines to click through on the result: the sequence as played, and the prepared
     // engine line when it went differently; for a single move, yours and the best.
     const stepLines: [string, Line][] = [];
     const addLine = (name: string, sans: string[]) => { const L = lineFromSans(ex.startFen, sans); if (L && L.san.length) stepLines.push([name, L]); };
-    if (follow) {
-      addLine('Your sequence', follow.sans);
-      if (ex.line && ex.line.san.join(' ') !== follow.sans.join(' ')) addLine('The prepared line', ex.line.san);
+    if (fol) {
+      // B2: the player's own first move and the reply that punishes it come first.
+      if (fol.wrongStart) addLine('Your move', fol.wrongStart);
+      addLine(fol.wrongStart ? 'The right sequence' : 'Your sequence', fol.sans);
+      if (ex.line && ex.line.san.join(' ') !== fol.sans.join(' ')) addLine('The prepared line', ex.line.san);
     } else {
       if (mine) addLine('Your move', [mine[1]]);
       if (!mine || mine[0] !== best[0]) addLine('Best move', [best[1]]);
     }
-    const rv = reviewCop(okChoice, okMove, follow ? follow.misses : null, !!follow?.shown);
+    const rv = reviewCop(okChoice, okMove, follow ? follow.misses : null, !!follow?.shown, blunder);
     lastCopReview = rv;
     const critical = ex.label === 'calculate';
     const tick = (ok: boolean, t: string) => `<li class="${ok ? 'ok' : 'bad'}">${ok ? '✓' : '✗'} ${t}</li>`;
     const checklist = `<ul class="review">
-      ${tick(okChoice, okChoice ? (critical ? 'Critical position recognized' : 'Quiet position recognized') : (critical ? 'Missed that this position needed calculation' : 'Calculated where a normal move was enough'))}
+      ${tick(okChoice, okChoice ? (critical ? 'Critical position recognized' : 'Calm position recognized') : (critical ? 'Missed that this position needed calculation' : 'Calculated where a normal move was enough'))}
       ${tick(okMove, okMove ? 'Good first move' : 'First move missed')}
       ${follow ? tick(rv.continuation === 'clean', rv.continuation === 'clean' ? 'Continuation played cleanly' : rv.continuation === 'shown' ? 'Continuation: a move had to be shown' : 'Continuation: needed a correction') : ''}
     </ul>`;
     const wrongTxt: Record<string, [string, string]> = {
+      // B3: filled in below from the engine's line; never "you thought too much".
+      'blunder': [`<span id="blunder"><span class="hint">Working out what ${esc(mine?.[1] ?? '')} gives away…</span></span>`,
+        `Before you play any move, look at your opponent's checks and captures in reply.${!okChoice && critical ? ' Also: this position needed calculation.' : ''}`],
       'recognition': critical
-        ? ['You treated a critical position as a quiet one. A normal move was not enough here; it needed concrete calculation.',
+        ? ['You treated a critical position as a calm one. A normal move was not enough here; it needed concrete calculation.',
            'Counting checks and captures isn\'t enough: almost every position has some. Ask whether one of them wins something, or whether something is threatened that only one move handles. See "How to tell" below.']
-        : ['You spent calculation on a quiet position. A sensible move and a quick safety check were enough.',
+        : ['This was a calm position: a sensible move and a quick safety check were enough.',
            'Having captures available doesn\'t make a position critical. If they are only trades and nothing is threatened, choose a sound move and save your clock. See "How to tell" below.'],
       'first-move': critical
         ? ['You saw that the position was critical but chose the wrong first move.',
            'List every forcing move (checks, captures, threats) before choosing one, and check your opponent\'s best reply to each.']
-        : ['You were right that the position was quiet, but your move was a mistake.',
-           'Even in a quiet position, give your move a quick safety check: what is your opponent\'s best reply, and does it win anything?'],
+        : ['You were right that the position was calm, but your move was a mistake.',
+           'Even in a calm position, give your move a quick safety check: what is your opponent\'s best reply, and does it win anything?'],
       'continuation': [`You found the right first move but went wrong later in the sequence${follow && follow.firstMiss >= 0 ? `, after ${esc(formatLine(follow.sans.slice(0, follow.firstMiss + 1), ex.turn))}` : ''}.`,
            'At each step of a combination, look at your opponent\'s most forcing replies before you commit to your next move.'],
     };
@@ -667,16 +741,17 @@ function runCop(ex: CopEx) {
       ${review}
       <p class="instr">${story}</p>
       <p class="instr">${yours}</p>
-      ${mine && !okMove ? '<p class="instr why" id="why"><span class="hint">Working out why…</span></p>' : ''}
+      ${mine && !okMove && !blunder ? '<p class="instr why" id="why"><span class="hint">Working out why…</span></p>' : ''}
       ${finishTxt}
       <div class="howtell"><h3>How to tell</h3>
         ${scoreChart(ex.moves, true, mine?.[0])}
         <p class="instr">${esc(scoreShape(ex.moves).text)}</p>
         <p class="instr">${esc(forcingReport(ex.moves, ex.label, ex.kind))}</p>
+        ${passHtml(ex)}
         ${critical && ex.moves[1] && mine?.[0] !== ex.moves[1][0] ? '<p class="instr why" id="whynext"><span class="hint">Checking why the next best move falls short…</span></p>' : ''}
         <details class="howto"><summary>The test to use at the board</summary>${copTestHtml}</details>
       </div>
-      ${follow ? '' : '<p class="hint">Blue arrow: the engine\'s best move.</p>'}
+      <p class="hint">Blue arrow: the engine's best move${mine && mine[0] !== best[0] ? `; ${okMove ? 'green' : 'red'}: yours` : ''}. Shown on the starting position.</p>
       <p class="meta">Labelled by Stockfish. From <a href="${ex.gameUrl}" target="_blank" rel="noopener">this Lichess game</a>.</p>`);
     // Navigation lives under the board so it stays in view; the text beside it scrolls.
     ctl.innerHTML = `${stepLines.length ? `<div class="stepper"><button id="first" title="Start">⏮</button><button id="prev" title="Back (←)">◀</button><span id="mv"></span><button id="nxt" title="Forward (→)">▶</button><button id="last" title="End">⏭</button></div>
@@ -685,25 +760,34 @@ function runCop(ex: CopEx) {
     note.textContent = '';
     reportButton('cop', ex.id);
     fitPanelToBoard();
-    if (stepLines.length) stepThrough(ex.startFen, stepLines, follow ? [] : copArrows, live, follow && follow.firstMiss > -2 ? follow.firstMiss : null);
+    if (stepLines.length) stepThrough(ex.startFen, stepLines, copArrows, live, fol && fol.firstMiss > -2 ? fol.firstMiss : null);
+    else cg.setAutoShapes(copArrows);
+    const before = { cp: best[2], mate: best[2] >= 9000 ? 10000 - best[2] : null };
     if (mine && !okMove) {
-      const before = { cp: best[2], mate: best[2] >= 9000 ? 10000 - best[2] : null };
       const afterFen = playUci(ex.startFen, mine[0]).fen;
       void (async () => {
         const ae = posFromFen(afterFen).isEnd() ? null : await analyse(afterFen, 800);
-        const el = document.getElementById('why'); if (!el || !live()) return;
-        const why = await whyWrong(ex.startFen, mine[0], before, ae);
+        if (!live()) return;
+        if (blunder) {
+          const out = ae && ae.best ? await playOut(afterFen, ae.best) : null;
+          const el = document.getElementById('blunder'); if (!el || !live()) return;
+          el.textContent = firstProblem(ex.startFen, mine, best, out ? out.sans : null).text;
+          return;
+        }
+        const el = document.getElementById('why'); if (!el) return;
+        // B5: the evaluation shown is the stored one for this move.
+        const why = await whyWrong(ex.startFen, mine[0], before, ae, { afterCp: mine[2] });
         if (why) el.innerHTML = `<b>Why:</b> ${why}`; else el.remove();
       })();
     }
     if (critical && ex.moves[1] && mine?.[0] !== ex.moves[1][0]) {
       const second = ex.moves[1];
-      const before = { cp: best[2], mate: best[2] >= 9000 ? 10000 - best[2] : null };
       const afterFen = playUci(ex.startFen, second[0]).fen;
       void (async () => {
         const ae = posFromFen(afterFen).isEnd() ? null : await analyse(afterFen, 800);
         const el = document.getElementById('whynext'); if (!el || !live()) return;
-        const why = await whyWrong(ex.startFen, second[0], before, ae);
+        // B6: a move the player didn't play is a "what if"; B5: its stored evaluation.
+        const why = await whyWrong(ex.startFen, second[0], before, ae, { afterCp: second[2], hypothetical: true });
         if (why && live()) el.innerHTML = `<b>Why not the next best, ${esc(second[1])}?</b> ${why}`; else el.remove();
       })();
     }
@@ -713,9 +797,9 @@ function runCop(ex: CopEx) {
 }
 
 // Play a line from fen: the given moves first, then the engine's best, for at least
-// `min` plies and on while the last move was a capture (so an exchange is never
-// cut in half), up to `max`. Stops at mate.
-async function playOut(fen: string, first: string, given: string[] = [], min = 6, max = 10) {
+// `min` plies and on while the last move was a capture or a check (so an exchange or
+// a run of checks is never cut in half), up to `max`. Stops at mate.
+async function playOut(fen: string, first: string, given: string[] = [], min = 6, max = 14) {
   const sans: string[] = [];
   let cur = fen; let next: string | undefined = first; let mate = false;
   for (let k = 0; k < max && next; k++) {
@@ -724,7 +808,7 @@ async function playOut(fen: string, first: string, given: string[] = [], min = 6
     const r = playUci(cur, next);
     sans.push(r.san); cur = r.fen;
     if (r.mate) { mate = true; break; }
-    if (k + 1 >= min && !capture) break;
+    if (k + 1 >= min && !capture && !r.check) break; // never cut an exchange or a run of checks in half
     next = given[k + 1] ?? (await analyse(cur, 300))?.best;
   }
   return { sans, endFen: cur, mate };
@@ -736,31 +820,22 @@ const pieceName = (fen: string, sq: string) => { const p = posFromFen(fen).get(s
 // mate), the consequence (concrete material in the engine's line, kept separate
 // from the engine's evaluation), and the evaluation itself, labelled. Nothing
 // here guesses at ideas the engine output doesn't show. Empty without an engine.
-async function whyWrong(fen: string, uci: string, before: { cp: number; mate: number | null } | null, ae: Eval | null): Promise<string> {
+async function whyWrong(fen: string, uci: string, before: { cp: number; mate: number | null } | null, ae: Eval | null,
+  opts: { afterCp?: number; hypothetical?: boolean } = {}): Promise<string> {
   if (!ae || !ae.best) return '';
   const me = posFromFen(fen).turn;
-  const mySan = esc(sanOf(fen, uci));
   const after = playUci(fen, uci).fen;
-  const replySan = esc(sanOf(after, ae.best));
+  const replySan = sanOf(after, ae.best);
   const takes = pieceName(after, ae.best.slice(2, 4));
   const replyIs = /#/.test(replySan) ? ', which is checkmate' : takes ? `, which takes your ${takes}` : /\+/.test(replySan) ? ', a check' : '';
   const out = await playOut(after, ae.best);
-  const line = esc(out.sans.join(' '));
-  const mine = -ae.cp; // evaluation for the player after the reply
-  const evalTxt = before ? ` ${evalNote(before.cp, mine)}` : '';
-  // Mates: from Stockfish at limited depth, so worded as the engine's finding.
-  if (/#/.test(replySan)) return `After ${mySan}, you overlooked ${replySan}, which is checkmate.`;
-  if (ae.mate !== null && ae.mate > 0) {
-    return `After ${mySan}, you overlooked ${replySan}${replyIs}. Stockfish finds a forced checkmate for your opponent: ${line}${out.mate ? '' : '…'}`;
-  }
-  if (before && before.mate !== null && before.mate > 0) {
-    return `You had a forced mating sequence (Stockfish: mate in ${before.mate}), and ${mySan} misses it. ${consequence(before.cp, mine)}${evalTxt}`;
-  }
   const mat = materialChange(fen, out.endFen, me);
-  const matTxt = mat.net < 0 ? ` In the engine's line (${line}) ${mat.text}.` : '';
-  const cons = before ? consequence(before.cp, mine) : '';
-  if (!matTxt && !cons) return '';
-  return `After ${mySan}, you overlooked ${replySan}${replyIs}.${matTxt}${cons ? ' ' + cons : ''}${evalTxt}`;
+  return whySentence({
+    mySan: esc(sanOf(fen, uci)), replySan: esc(replySan), replyIs, line: esc(out.sans.join(' ')),
+    material: mat.net < 0 ? mat.text : '', beforeCp: before ? before.cp : null, afterCp: opts.afterCp ?? -ae.cp,
+    hypothetical: opts.hypothetical, oppMate: ae.mate !== null && ae.mate > 0, lineComplete: out.mate,
+    beforeMate: before && before.mate !== null && before.mate > 0 ? before.mate : null,
+  });
 }
 
 // What the right move achieves, shown with it once it is revealed.
@@ -807,7 +882,9 @@ function stepThrough(startFen: string, lines: [string, Line][], endArrows: DrawS
     const u = ply < 0 ? undefined : L.uci[ply];
     const pos = posFromFen(fen);
     cg.set({ fen, lastMove: u ? [u.slice(0, 2) as Key, u.slice(2, 4) as Key] : undefined, check: pos.isCheck() ? pos.turn : false });
-    cg.setAutoShapes(L === lines[0][1] && ply === L.san.length - 1 ? endArrows : []);
+    // B8: result arrows (best move, and yours) on the starting position of every line,
+    // and at the end of a one-move first line, where the quiet result opens.
+    cg.setAutoShapes(ply < 0 || (L === lines[0][1] && L.san.length === 1 && ply === 0) ? endArrows : []);
     mv.textContent = ply < 0 ? 'Start' : `${formatLine([L.san[ply]], startTurn, ply)}  (${ply + 1}/${L.san.length})`;
     note.textContent = `${name}: ${ply < 0 ? 'starting position' : `move ${ply + 1} of ${L.san.length}`}${L === lines[0][1] && missPly !== null && ply === missPly ? ' · just before your first mistake' : ''}`;
   };
@@ -1032,7 +1109,7 @@ async function runDaily() {
     ex = { type: 'follow', id: `daily-${j.puzzle.id}`, gameUrl: `https://lichess.org/training/${j.puzzle.id}`,
       lichessRating: j.puzzle.rating, startFen, turn: pos.turn, pieces: pos.pieces().length,
       rating: Math.round(600 + 140 * line.san.length + 0.25 * (j.puzzle.rating - 1500)),
-      line, questions: finalQuestions(line, 'At the end, ').slice(0, 3), daily: today };
+      line, ...followQuestions(`daily-${j.puzzle.id}`, startFen, line), daily: today };
   } catch {
     // Offline or blocked: everyone still gets the same bundled exercise for the date.
     const n = [...today].reduce((a, c) => a * 31 + c.charCodeAt(0), 7) >>> 0;

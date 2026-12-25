@@ -20,11 +20,11 @@ fa, fb = forms(d['follow'], 12)
 ba, bb = forms(d['branch'], 6)
 out = {
     'study': 'vt-beta-2027-01',
-    'scoring': 's1',
-    'scoring_rule': 's1: each question is right or wrong; form score = questions right / questions asked (54 per form). No hints, no peeking, no retries, no feedback until the form is finished. Time is total seconds from first exercise to last answer, reported separately from accuracy.',
+    'scoring': 's2',
+    'scoring_rule': 's2: each question is right or wrong; form score = questions right / questions asked (54 per form). Questions need the board, never the notation (src/questions.ts; the moves are hidden during questions). No hints, no peeking, no retries, no feedback until the form is finished. Time is total seconds from first exercise to last answer, reported separately from accuracy. s1 (A1/B1, notation-readable questions) was retired on 2026-12-25 before anyone took it.',
     'forms': {
-        'A': {'version': 'A1', 'items': [e['id'] for e in fa + ba]},
-        'B': {'version': 'B1', 'items': [e['id'] for e in fb + bb]},
+        'A': {'version': 'A2', 'items': [e['id'] for e in fa + ba]},
+        'B': {'version': 'B2', 'items': [e['id'] for e in fb + bb]},
     },
 }
 json.dump(out, open('src/assessment.json', 'w'), indent=1)

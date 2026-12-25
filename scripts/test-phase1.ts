@@ -1,0 +1,92 @@
+// Phase 1 checks from the teaching spec (section 8), run with `npm test`.
+// Feedback wording, forced moves, training difficulty and Calculate or Play labels.
+import { headline, firstProblem, whySentence, sequenceResult, onlyMove, reviewCop } from '../src/explain';
+import { classify, stableLabel } from '../src/labels';
+import { trainingCandidates } from '../src/pools';
+import { lineFromSans } from '../src/explain';
+import cop from '../src/cop.json';
+import ex from '../src/exercises.json';
+import { existsSync, readFileSync } from 'node:fs';
+
+let fails = 0;
+const check = (name: string, ok: boolean, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail && !ok ? `  (${detail})` : ''}`); if (!ok) fails++; };
+type C = { id: string; startFen: string; moves: [string, string, number, number][] };
+const COP = cop as unknown as C[];
+const byFen = (f: string) => COP.find(e => e.startFen.startsWith(f))!;
+const P1 = byFen('4rr1k/1p6/3p1pQp/p2Pp1pP/P1Pq2P1/1P1P4/7K/1R3R2 b');
+const P2 = byFen('r7/p4p2/2p2B2/7B/7P/5Kbk/1PP5/8 b');
+const P3 = byFen('r2nk2r/ppp2p2/1N3qn1/1P2p3/4P3/2P2p2/P4PP1/R1BQR1K1 w');
+const mv = (e: C, san: string) => e.moves.find(m => m[1] === san)!;
+
+// B1: right call, wrong move. The call and the move are judged separately.
+{
+  const h = headline(true, false, 'Nd5', 'Qd7+');
+  const text = h.map(p => p.text).join(' ');
+  check('B1 P3 right call + Nd5: says Nd5 is not the move', /Nd5 isn't the move/.test(text), text);
+  check('B1 the call part is marked right and the move part wrong', h[0].ok === true && h.some(p => p.ok === false && /Nd5/.test(p.text)));
+}
+// B3: a blunder is addressed first, never "you thought too much".
+{
+  // Stockfish 18's line after 1...Bxh4 (depth 18): the bishop is lost to an in-between check.
+  const p = firstProblem(P2.startFen, mv(P2, 'Bxh4'), P2.moves[0], ['Bg4+', 'Kh2', 'Bxh4', 'f5']);
+  check('B3 P2 Calculate then Bxh4: first message is about the lost bishop', p.kind === 'blunder' && /bishop/.test(p.text), p.text);
+  check('B3 the message never says the student calculated too much', !/spent calculation|thought too much/.test(p.text));
+  const rv = reviewCop(false, false, null, false, true);
+  check('B3 review error is the blunder, not the call', rv.error === 'blunder');
+}
+// B4: forced moves are not scored.
+{
+  const L = lineFromSans(P1.startFen, ['e4', 'Qxh6+'])!;
+  check('B4 P1 after 1...e4 2.Qxh6+: Kg8 is the only legal move', onlyMove(L.fens[1]) === 'h8g8');
+  check('B4 a position with choices has no only move', onlyMove(P1.startFen) === null);
+  check('B4 a continuation of only forced moves is not scored', reviewCop(true, true, null, false).continuation === 'none');
+}
+// B5 and B6: one evaluation per move; unplayed moves are hypothetical.
+{
+  const s = whySentence({ mySan: 'Qe3', replySan: 'Rxf6', replyIs: '', line: 'Rxf6 Qxf6', material: '', beforeCp: P1.moves[0][2], afterCp: mv(P1, 'Qe3')[2], hypothetical: true });
+  check('B6 the next-best move is worded as "If you had played"', /^If you had played Qe3/.test(s) && !/you overlooked/.test(s), s);
+  const evals = s.match(/[+−]\d+\.\d/g) ?? [];
+  check('B5 the stored evaluation of Qe3 is the one shown', s.includes('−3.5') && !s.includes('−10.1'), s);
+  check('B5 Qe3 shows exactly one "after" evaluation', evals.filter(x => x !== '−0.5').length === 1, evals.join(','));
+}
+// B7: the e4 line is described by what it achieves.
+{
+  const L = lineFromSans(P1.startFen, ['e4', 'Qxh6+', 'Kg8', 'Qg6+', 'Kh8'])!;
+  const r = sequenceResult('defend', P1.startFen, L.fens[L.fens.length - 1], 'black', P1.moves[0][2], P1.moves[1][2]);
+  check('B7 P1 e4 line: not summed up as losing a pawn', !/lose a pawn/.test(r), r);
+  check('B7 P1 e4 line: says the student survives', /survive/i.test(r), r);
+}
+// B12: training starts near or below the student's level.
+{
+  type E = { id: string; rating: number };
+  const branch = (ex as unknown as { branch: E[] }).branch;
+  const c = trainingCandidates(branch, 1200, new Set());
+  const easiest = [...branch].sort((a, b) => a.rating - b.rating).slice(0, 12).map(e => e.rating);
+  check('B12 a 1200 player gets only the easiest Branches', c.every(e => e.rating <= easiest[easiest.length - 1]), `max ${Math.max(...c.map(e => e.rating))}`);
+  const recall = (ex as unknown as { recall: E[] }).recall;
+  check('B12 a 1200 player never gets Rebuild above 1350', trainingCandidates(recall, 1200, new Set()).every(e => e.rating <= 1350));
+  check('B12 a 2000 player still gets variety', trainingCandidates(recall, 2000, new Set()).length >= 8);
+}
+// Labels: unit rules.
+{
+  const flat = Array.from({ length: 30 }, (_, i) => [`m${i}`, `m${i}`, 0, i < 12 ? i / 3 : 10] as [string, string, number, number]);
+  check('label: a flat position with a harmless pass is calm', classify(flat, 5) === 'calm');
+  check('label: the same position with a big pass test is sharp', classify(flat, 40) === 'sharp');
+  check('label: in check (no pass test) is never calm', classify(flat, null) !== 'calm');
+  const gap = [['a', 'a', 0, 0], ['b', 'b', 0, 25], ['c', 'c', 0, 30]] as [string, string, number, number][];
+  check('label: a second-best 25 points worse is critical', classify(gap, 3) === 'critical');
+}
+// Labels on the spec fixtures (needs scripts/data/cop-analysis.json).
+{
+  const A = existsSync('scripts/data/cop-analysis.json') ? JSON.parse(readFileSync('scripts/data/cop-analysis.json', 'utf8')) : {};
+  const lab = (id: string) => A[id] ? stableLabel(A[id].d[14], A[id].d[16]) : null;
+  const have = ['C1', 'C2', 'C4', P2.id, '2LJJA-before', '11upq-before'].every(id => A[id]);
+  check('label fixtures analysed', have);
+  if (have) {
+    for (const [n, id] of [['P2', P2.id], ['P5', '2LJJA-before'], ['P6', '11upq-before']]) check(`label: ${n} is never calm`, lab(id)!.label !== 'calm' && lab(id)!.shallow !== 'calm', JSON.stringify(lab(id)));
+    for (const id of ['C1', 'C2', 'C4']) check(`label: ${id} is calm`, lab(id)!.label === 'calm', JSON.stringify(lab(id)));
+  }
+}
+
+if (fails) { console.log(`${fails} failed`); process.exit(1); }
+console.log('all phase 1 checks passed');

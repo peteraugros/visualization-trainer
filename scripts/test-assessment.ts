@@ -12,7 +12,7 @@ const check = (name: string, ok: boolean, detail = '') => { console.log(`${ok ? 
 
 const byId = new Map([...db.follow, ...db.branch].map(e => [e.id, e]));
 const A = a.forms.A.items, B = a.forms.B.items;
-check('forms are versioned A1/B1 with scoring s1', a.forms.A.version === 'A1' && a.forms.B.version === 'B1' && a.scoring === 's1');
+check('forms are versioned A2/B2 with scoring s2', a.forms.A.version === 'A2' && a.forms.B.version === 'B2' && a.scoring === 's2');
 check('every form item exists in the exercise data', [...A, ...B].every(id => byId.has(id)));
 check('forms share no exercise', A.filter(id => B.includes(id)).length === 0);
 for (const [name, f] of [['A', A], ['B', B]] as const) {

@@ -1,6 +1,6 @@
-# Assessment forms A1 and B1: isolation and difficulty matching
+# Assessment forms A2 and B2: isolation and difficulty matching
 
-January 2027 beta study. Generated from `src/assessment.json` and `src/exercises.json`; checked on every `npm test` by `scripts/test-assessment.ts`.
+January 2027 beta study. A2/B2 (scoring s2) replaced A1/B1 on 2026-12-25, before anyone took an assessment: the old questions could be answered by reading the notation (teaching spec 2.1). The new questions need the board (`src/questions.ts`), the moves are hidden while questions are asked, and some Follow lines stop before the mate. Generated from `src/assessment.json` and `src/exercises.json`; checked on every `npm test` by `scripts/test-assessment.ts`.
 
 ## How the forms were built
 
@@ -16,36 +16,36 @@ Each form: 12 Follow + 6 Branches, 54 questions. The exercise ratings come from 
 
 - `src/pools.ts` removes all 36 assessment exercises from every training pool when the app loads (Follow, Branches, the daily challenge's offline fallback). Rebuild the position uses different exercises and is unaffected.
 - `npm test` checks that no assessment exercise is in any training pool and that exactly 36 are removed.
-- Browser check (2026-12-24): 300 training exercise starts in Follow and Branches, 136 distinct exercises, 0 assessment items.
+- Browser check (2026-12-24, on the A1/B1 forms): 300 training exercise starts in Follow and Branches, 136 distinct exercises, 0 assessment items. The isolation code is unchanged; the unit test covers A2/B2.
 - Assessment conditions: no per-question feedback, no peeking, no retries, unrated, score shown only at the end of the form.
 
 ## Difficulty
 
 | Form | Items | Mean | Median | Min | Max | SD |
 |---|---|---|---|---|---|---|
-| A1 all | 18 | 1490 | 1428.5 | 1002 | 2185 | 314 |
-| B1 all | 18 | 1489 | 1421.5 | 1054 | 2100 | 307 |
-| A1 Follow | 12 | 1327 | 1292.0 | 1002 | 1836 | 220 |
-| B1 Follow | 12 | 1322 | 1287.5 | 1054 | 1727 | 202 |
-| A1 Branches | 6 | 1815 | 1777.5 | 1551 | 2185 | 199 |
-| B1 Branches | 6 | 1823 | 1778.0 | 1597 | 2100 | 182 |
+| A2 all | 18 | 1496 | 1446.0 | 1006 | 2185 | 306 |
+| B2 all | 18 | 1498 | 1434.0 | 1058 | 2100 | 298 |
+| A2 Follow | 12 | 1337 | 1308.0 | 1006 | 1836 | 212 |
+| B2 Follow | 12 | 1335 | 1312.5 | 1058 | 1727 | 194 |
+| A2 Branches | 6 | 1815 | 1777.5 | 1551 | 2185 | 199 |
+| B2 Branches | 6 | 1823 | 1778.0 | 1597 | 2100 | 182 |
 
 Rank-matched pairs (the k-th easiest item of each form):
 
-| k | A1 item | type | rating | B1 item | type | rating | gap |
+| k | A2 item | type | rating | B2 item | type | rating | gap |
 |---|---|---|---|---|---|---|---|
-| 1 | 00CpR | follow | 1002 | 01Ie5 | follow | 1054 | 52 |
-| 2 | 00ZN7 | follow | 1121 | 00NAM | follow | 1071 | 50 |
-| 3 | 015RS | follow | 1138 | 00aBq | follow | 1169 | 31 |
-| 4 | 009IO | follow | 1199 | 00eNe | follow | 1183 | 16 |
-| 5 | 00Yy4 | follow | 1224 | 00J1Y | follow | 1233 | 9 |
-| 6 | 01IFU | follow | 1278 | 01LGs | follow | 1257 | 21 |
-| 7 | 01FU2 | follow | 1306 | 00Zit | follow | 1318 | 12 |
-| 8 | 01J3q | follow | 1360 | 00zNz | follow | 1347 | 13 |
-| 9 | 00tgU | follow | 1371 | 00TJN | follow | 1408 | 37 |
-| 10 | 00ueM | follow | 1486 | 00Ueq | follow | 1435 | 51 |
+| 1 | 00yHW | follow | 1006 | 015fL | follow | 1058 | 52 |
+| 2 | 01IFr | follow | 1135 | 00cJo | follow | 1106 | 29 |
+| 3 | 00HEh | follow | 1167 | 01LlS | follow | 1178 | 11 |
+| 4 | 00VSe | follow | 1224 | 009IO | follow | 1199 | 25 |
+| 5 | 00J1Y | follow | 1233 | 01LGs | follow | 1257 | 24 |
+| 6 | 00WDP | follow | 1298 | 01IFU | follow | 1278 | 20 |
+| 7 | 00Zit | follow | 1318 | 00zNz | follow | 1347 | 29 |
+| 8 | 00ZEc | follow | 1368 | 00aDl | follow | 1360 | 8 |
+| 9 | 01G4i | follow | 1390 | 00Ycz | follow | 1412 | 22 |
+| 10 | 00GuD | follow | 1502 | 001wR | follow | 1456 | 46 |
 | 11 | 0fhSB | branch | 1551 | 0qPVA | branch | 1597 | 46 |
-| 12 | 01Gjl | follow | 1608 | 010WS | follow | 1660 | 52 |
+| 12 | 00dt1 | follow | 1566 | 01LaG | follow | 1641 | 75 |
 | 13 | 0kqp4 | branch | 1690 | 085bc | branch | 1661 | 29 |
 | 14 | 0BPyW | branch | 1732 | 00nsa | follow | 1727 | 5 |
 | 15 | 0CBr6 | branch | 1823 | 0iwz5 | branch | 1765 | 58 |

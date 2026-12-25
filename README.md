@@ -31,5 +31,15 @@ dashboard, privacy and retention rules are documented in the dayknight repo at
 
 Unit tests: `npm test` (uses the pinned `tsx` devDependency).
 
+**Questions** (`src/questions.ts`, applied by `npx tsx scripts/build-questions.ts`): Follow and
+Branches questions must need the board. No square named in a question or accepted as an answer may
+appear in the moves shown, there are no check/checkmate questions, and some Follow lines stop before
+the mate. `scripts/test-questions.ts` enforces this on every exercise.
+
+**Calculate or Play labels** (`src/labels.ts`): calm, sharp or critical, from every move's score and
+the pass test, at two search depths (`scripts/analyse-cop-labels.ts`, then
+`scripts/apply-cop-labels.ts`). Only Calm and Critical positions whose label holds at both depths are
+used; Sharp is kept for a later level.
+
 **Feature freeze until 2027-02-01.** Only security, reliability, licensing, confirmed defects,
 author onboarding blockers and approved research instrumentation. New ideas go in `BACKLOG.md`.

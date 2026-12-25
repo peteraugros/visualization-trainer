@@ -4,7 +4,7 @@ import { Chess, type Square } from 'chess.js';
 import type { Color, Role, Key, Piece } from './board';
 
 export type Q =
-  | { kind: 'square'; prompt: string; answer: string }
+  | { kind: 'square'; prompt: string; answer: string; answers?: string[] } // answers: every accepted square
   | { kind: 'choice'; prompt: string; options: string[]; answer: string };
 
 export type Line = { san: string[]; uci: string[]; fens: string[] };
