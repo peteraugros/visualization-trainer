@@ -1,5 +1,5 @@
 // Unit checks for src/explain.ts:  npx tsx scripts/test-explain.ts
-import { lineFromSans, materialChange, consequence, band, reviewCop, evalNote } from '../src/explain';
+import { scoreShape, forcingReport, lineFromSans, materialChange, consequence, band, reviewCop, evalNote } from '../src/explain';
 let fails = 0;
 const eq = (name: string, got: unknown, want: unknown) => {
   const ok = JSON.stringify(got) === JSON.stringify(want);
@@ -40,5 +40,15 @@ eq('first move error', reviewCop(true, false, 0, false).error, 'first-move');
 eq('continuation corrected', reviewCop(true, true, 1, false), { callOk: true, firstOk: true, continuation: 'corrected', error: 'continuation' });
 eq('continuation shown', reviewCop(true, true, 2, true).continuation, 'shown');
 eq('quiet, no follow-through', reviewCop(true, true, null, false), { callOk: true, firstOk: true, continuation: 'none', error: 'none' });
+// Calculate or Play teaching: the score shape and what the forcing moves do.
+const quietMoves: [string, string, number, number][] = [['c8b8', 'Rb8', 8, 0], ['g7e5', 'Be5', 8, 0], ['b2c3', 'Bxc3', 5, 0.4], ['h7h5', 'h5', 1, 0.6], ['d1d8', 'Rxd8+', -400, 45]];
+const critMoves: [string, string, number, number][] = [['g2g7', 'Rxg7+', 9998, 0], ['f6d4', 'Bxd4', -155, 63.5], ['f6g5', 'Bg5', -566, 88.5]];
+eq('flat top', scoreShape(quietMoves).text, 'A flat top: 4 of your 5 moves are within 6 points of the best. No single move matters much.');
+eq('standout', scoreShape(critMoves).text, 'One move stands out. Every other move gives up at least 64 points of winning chances.');
+eq('quiet: captures are only trades', forcingReport(quietMoves, 'play'), "You had 2 checks or captures, but they gain nothing a quiet move doesn't: Bxc3 scores about the same as Rb8 and Be5. A capture that is only a trade doesn't make a position critical.");
+eq('quiet: forcing moves all bad', forcingReport([['a', 'Kf1', 0, 0], ['b', 'Ke1', 0, 1], ['c', 'Rxa7', -300, 40]], 'play'), "You had 1 check or capture, and none of them helps: the best of them, Rxa7, gives up 40 points. Forcing moves that don't win anything are not a reason to calculate.");
+eq('critical: one forcing move works', forcingReport(critMoves, 'calculate', 'attack'), 'Of your 2 checks or captures, only Rxg7+ works; the next best of them, Bxd4, gives up 64 points. That is the signal to calculate: one forcing move that does something the others don\'t.');
+eq('critical: quiet winning move', forcingReport([['a', 'Qg4', 300, 0], ['b', 'Bxf7+', -50, 40], ['c', 'h3', 0, 30]], 'calculate', 'attack'), 'The winning move is a quiet one, Qg4. Your only check or capture, Bxf7+, gives up 40 points.');
+eq('defend: quiet save', forcingReport([['a', 'Rf1', 0, 0], ['b', 'Qxb7', -500, 60]], 'calculate', 'defend'), "Only one move holds, and it is a quiet one: Rf1. Everything else lets your opponent's threat through.");
 console.log(fails ? `${fails} failed` : 'all passed');
 process.exit(fails ? 1 : 0);

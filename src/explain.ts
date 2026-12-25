@@ -98,3 +98,69 @@ export function reviewCop(callOk: boolean, firstOk: boolean, misses: number | nu
   const error = !callOk ? 'recognition' : !firstOk ? 'first-move' : continuation === 'corrected' || continuation === 'shown' ? 'continuation' : 'none';
   return { callOk, firstOk, continuation, error };
 }
+
+// ---------- Calculate or Play: teaching the difference ----------
+// Every legal move is stored as [uci, san, engine cp, loss], where loss is how many
+// points of winning chances (0 to 100 scale) the move gives up against the best one.
+// What decides the label is the SHAPE of these scores: one standout move (critical)
+// or several moves about equally good (quiet). These helpers turn that into words.
+export type ScoredMove = [string, string, number, number];
+export const CLOSE = 6; // within this many points of the best counts as "about as good"
+
+const isForcing = (san: string) => /[x+#]/.test(san);
+const list = (sans: string[]) => sans.length <= 1 ? (sans[0] ?? '') : `${sans.slice(0, -1).join(', ')} and ${sans[sans.length - 1]}`;
+const pts = (loss: number) => `${Math.round(loss)} point${Math.round(loss) === 1 ? '' : 's'}`;
+
+export function scoreShape(moves: ScoredMove[]): { close: number; gap: number; text: string } {
+  const close = moves.filter(m => m[3] <= CLOSE).length;
+  const gap = moves[1] ? moves[1][3] : 0;
+  const n = moves.length;
+  const text = n <= 1
+    ? 'You had only one legal move.'
+    : close === 1
+      ? `One move stands out. Every other move gives up at least ${pts(gap)} of winning chances.`
+      : close >= 3
+        ? `A flat top: ${close} of your ${n} moves are within ${CLOSE} points of the best. No single move matters much.`
+        : `Two moves are about equally good; the rest drop off.`;
+  return { close, gap, text };
+}
+
+// What the checks and captures in this position actually do. This replaces counting
+// them: nearly every position has some, so the count alone tells you nothing.
+export function forcingReport(moves: ScoredMove[], label: 'calculate' | 'play', kind?: string): string {
+  const forcing = moves.filter(m => isForcing(m[1]));
+  const n = forcing.length;
+  const what = (k: number) => `${k} check${k === 1 ? '' : 's'} or capture${k === 1 ? '' : 's'}`;
+  const best = moves[0];
+  if (label === 'play') {
+    if (!n) return 'You had no checks or captures, and nothing needed one.';
+    const fine = forcing.filter(m => m[3] <= CLOSE);
+    const quiet = moves.filter(m => m[3] <= CLOSE && !isForcing(m[1])).slice(0, 2).map(m => m[1]);
+    if (!fine.length) {
+      return `You had ${what(n)}, and none of them helps: the best of them, ${forcing[0][1]}, gives up ${pts(forcing[0][3])}. Forcing moves that don't win anything are not a reason to calculate.`;
+    }
+    return `You had ${what(n)}, but they gain nothing a quiet move doesn't: ${list(fine.slice(0, 3).map(m => m[1]))} score${fine.length === 1 ? 's' : ''} about the same as ${quiet.length ? list(quiet) : 'the quiet moves'}. A capture that is only a trade doesn't make a position critical.`;
+  }
+  if (kind === 'defend') {
+    return isForcing(best[1])
+      ? `Only one move holds, and it is forcing: ${best[1]}. Everything else lets your opponent's threat through.`
+      : `Only one move holds, and it is a quiet one: ${best[1]}. Everything else lets your opponent's threat through.`;
+  }
+  if (isForcing(best[1])) {
+    const others = forcing.filter(m => m[0] !== best[0]);
+    return others.length
+      ? `Of your ${what(n)}, only ${best[1]} works; the next best of them, ${others[0][1]}, gives up ${pts(others[0][3])}. That is the signal to calculate: one forcing move that does something the others don't.`
+      : `${best[1]} is your only check or capture, and it is the move that makes the difference.`;
+  }
+  if (!n) return `The winning move is a quiet one, ${best[1]}.`;
+  return n === 1
+    ? `The winning move is a quiet one, ${best[1]}. Your only check or capture, ${forcing[0][1]}, gives up ${pts(forcing[0][3])}.`
+    : `The winning move is a quiet one, ${best[1]}, and none of your ${what(n)} comes close (the best of them, ${forcing[0][1]}, gives up ${pts(forcing[0][3])}).`;
+}
+
+// The test a player can actually run at the board.
+export const COP_TEST = [
+  'Is something under attack or threatened, for either side: a piece that can be won, or a mate?',
+  'Do any of your checks or captures win something after your opponent\'s best reply, rather than just trade?',
+  'If either answer is yes and only one move deals with it, calculate. If your forcing moves are only trades and nothing is threatened, play a sound move.',
+];

@@ -5,7 +5,7 @@ import copData from './cop.json';
 import book from '@cvc-book';
 import { formatLine, finalQuestions, playLine, posFromFen, type Q, type Line } from './chesslogic';
 import { analyse, warmEngine, winPct, type Eval } from './engine';
-import { materialChange, consequence, evalNote, lineFromSans, reviewCop } from './explain';
+import { materialChange, consequence, evalNote, lineFromSans, reviewCop, scoreShape, forcingReport, COP_TEST, CLOSE, type ScoredMove } from './explain';
 import assessmentData from './assessment.json';
 import * as R from './research';
 import { trainingPools, type AssessForms } from './pools';
@@ -389,6 +389,16 @@ const pawns = (cp: number) => Math.abs(cp) >= 9000
   : Math.abs(cp) < 5 ? '0.0' : `${cp >= 0 ? '+' : '−'}${(Math.abs(cp) / 100).toFixed(1)}`;
 // "gives +1.2", "forces mate in 3", "allows mate in 2"
 const gives = (cp: number) => cp >= 9000 ? `forces mate in ${10000 - cp} (Stockfish)` : cp <= -9000 ? `allows mate in ${10000 + cp} (Stockfish)` : `gives ${pawns(cp)} (engine evaluation)`;
+// How good each legal move is, best first: one standout move means calculate, a flat
+// top means play. Named only once the player has moved, so it never gives the answer away.
+function scoreChart(moves: ScoredMove[], named: boolean, mine?: string) {
+  const row = (m: ScoredMove) => `<div class="sc${named && mine === m[0] ? ' mine' : ''}">${named ? `<span class="sn">${esc(m[1])}</span>` : ''}<span class="sb"><i style="width:${Math.max(2, 100 - m[3])}%"></i></span><span class="sv">${m[3] < 0.5 ? 'best' : '−' + Math.round(m[3])}</span></div>`;
+  const top = moves.slice(0, 8);
+  const extra = named && mine && !top.some(m => m[0] === mine) ? moves.find(m => m[0] === mine) : undefined;
+  return `<div class="scores${named ? '' : ' anon'}">${top.map(row).join('')}${extra ? '<div class="meta">…</div>' + row(extra) : ''}
+    ${moves.length > top.length ? `<div class="meta">${moves.length - top.length} more move${moves.length - top.length === 1 ? '' : 's'}, all lower</div>` : ''}</div>`;
+}
+const copTestHtml = `<ol class="small">${COP_TEST.map(t => `<li>${esc(t)}</li>`).join('')}</ol>`;
 function runCop(ex: CopEx) {
   const gen = ++viewGen;
   const live = () => gen === viewGen;
@@ -401,7 +411,8 @@ function runCop(ex: CopEx) {
     <p class="meta">Exercise rating ${ex.rating}${modeTag()} · ${toMove(ex.turn)}</p>
     <p class="instr">It's your move in a real game. Does this position call for <b>concrete calculation</b>, or is it a position for a <b>normal move</b> and a quick safety check?</p>
     <div class="choices big2"><button data-c="calculate">Calculate</button><button data-c="play">Play</button></div>
-    <p class="hint">Decide fast, the way you would at the board. You'll play a move next.</p>`);
+    <p class="hint">Decide fast, the way you would at the board. You'll play a move next.</p>
+    <details class="howto"><summary>How to decide</summary>${copTestHtml}</details>`);
   panel.querySelectorAll<HTMLButtonElement>('.choices button').forEach(b => (b.onclick = () => chosen(b.dataset.c as CopEx['label'])));
 
   function chosen(choice: CopEx['label']) {
@@ -414,6 +425,9 @@ function runCop(ex: CopEx) {
       <p class="meta">${toMove(ex.turn)} · decided in ${decideSecs} s</p>
       <p class="${okChoice ? 'ok' : 'bad'}">${okChoice ? 'Right.' : 'Not this time.'}</p>
       <p class="instr">${why}</p>
+      <p class="small meta">How good each of your moves is (names hidden until you've played):</p>
+      ${scoreChart(ex.moves, false)}
+      <p class="small">${esc(scoreShape(ex.moves).text)}</p>
       <p class="q">Now play your move on the board.</p>
       <p class="hint">${ex.label === 'calculate' ? 'Find the move that makes the difference.' : 'Any sound move is fine. Just check it doesn\'t hang anything.'}</p>`);
     note.textContent = 'Your move: drag or click a piece';
@@ -585,7 +599,7 @@ function runCop(ex: CopEx) {
       if (mine && mine[0] !== best[0]) copArrows.push({ orig, dest, brush: okMove ? 'green' : 'red' });
       cg.setAutoShapes(copArrows);
     }
-    const good = ex.moves.filter(m => m[3] <= 4);
+    const good = ex.moves.filter(m => m[3] <= CLOSE);
     let story: string;
     if (ex.kind === 'defend') {
       const second = ex.moves[1];
@@ -594,7 +608,7 @@ function runCop(ex: CopEx) {
       const second = ex.moves[1];
       story = `<b>Critical moment.</b> ${esc(best[1])} is the move (${best[2] >= 9000 ? 'Stockfish: ' + pawns(best[2]) : 'engine evaluation ' + pawns(best[2]) + ' for you'}). The next best, ${esc(second[1])}, ${second[2] <= -9000 ? gives(second[2]) : 'only ' + gives(second[2])}.`;
     } else {
-      story = `<b>Quiet position.</b> ${good.length} moves are within a few tenths of a pawn of the best: ${good.slice(0, 6).map(m => esc(m[1])).join(', ')}${good.length > 6 ? '…' : ''}. A normal move and a safety check were enough; long calculation here mostly burns clock time.`;
+      story = `<b>Quiet position.</b> ${good.length} moves are about as good as the best (see below). A normal move and a safety check were enough; long calculation here mostly burns clock time.`;
     }
     const yours = mine
       ? (okMove ? `Your ${esc(mine[1])} is ${mine[0] === best[0] ? (ex.kind === 'defend' ? 'the only move, well found' : 'the best move') : 'a good move'} (engine evaluation ${pawns(mine[2])}).`
@@ -632,9 +646,9 @@ function runCop(ex: CopEx) {
     const wrongTxt: Record<string, [string, string]> = {
       'recognition': critical
         ? ['You treated a critical position as a quiet one. A normal move was not enough here; it needed concrete calculation.',
-           'Before moving, look at every check, capture and threat for both sides. If one of them changes the material or the safety of a king, stop and calculate.']
+           'Counting checks and captures isn\'t enough: almost every position has some. Ask whether one of them wins something, or whether something is threatened that only one move handles. See "How to tell" below.']
         : ['You spent calculation on a quiet position. A sensible move and a quick safety check were enough.',
-           'In quiet positions, choose a sound move, check that it leaves nothing hanging, and save your clock for the critical moments.'],
+           'Having captures available doesn\'t make a position critical. If they are only trades and nothing is threatened, choose a sound move and save your clock. See "How to tell" below.'],
       'first-move': critical
         ? ['You saw that the position was critical but chose the wrong first move.',
            'List every forcing move (checks, captures, threats) before choosing one, and check your opponent\'s best reply to each.']
@@ -655,7 +669,14 @@ function runCop(ex: CopEx) {
       <p class="instr">${yours}</p>
       ${mine && !okMove ? '<p class="instr why" id="why"><span class="hint">Working out why…</span></p>' : ''}
       ${finishTxt}
-      <p class="hint">Calculation triggers here: ${ex.checks} checking move${ex.checks === 1 ? '' : 's'} and ${ex.captures} capture${ex.captures === 1 ? '' : 's'} available.${follow ? '' : ' Blue arrow: the engine\'s best move.'}</p>
+      <div class="howtell"><h3>How to tell</h3>
+        ${scoreChart(ex.moves, true, mine?.[0])}
+        <p class="instr">${esc(scoreShape(ex.moves).text)}</p>
+        <p class="instr">${esc(forcingReport(ex.moves, ex.label, ex.kind))}</p>
+        ${critical && ex.moves[1] && mine?.[0] !== ex.moves[1][0] ? '<p class="instr why" id="whynext"><span class="hint">Checking why the next best move falls short…</span></p>' : ''}
+        <details class="howto"><summary>The test to use at the board</summary>${copTestHtml}</details>
+      </div>
+      ${follow ? '' : '<p class="hint">Blue arrow: the engine\'s best move.</p>'}
       <p class="meta">Labelled by Stockfish. From <a href="${ex.gameUrl}" target="_blank" rel="noopener">this Lichess game</a>.</p>`);
     // Navigation lives under the board so it stays in view; the text beside it scrolls.
     ctl.innerHTML = `${stepLines.length ? `<div class="stepper"><button id="first" title="Start">⏮</button><button id="prev" title="Back (←)">◀</button><span id="mv"></span><button id="nxt" title="Forward (→)">▶</button><button id="last" title="End">⏭</button></div>
@@ -673,6 +694,17 @@ function runCop(ex: CopEx) {
         const el = document.getElementById('why'); if (!el || !live()) return;
         const why = await whyWrong(ex.startFen, mine[0], before, ae);
         if (why) el.innerHTML = `<b>Why:</b> ${why}`; else el.remove();
+      })();
+    }
+    if (critical && ex.moves[1] && mine?.[0] !== ex.moves[1][0]) {
+      const second = ex.moves[1];
+      const before = { cp: best[2], mate: best[2] >= 9000 ? 10000 - best[2] : null };
+      const afterFen = playUci(ex.startFen, second[0]).fen;
+      void (async () => {
+        const ae = posFromFen(afterFen).isEnd() ? null : await analyse(afterFen, 800);
+        const el = document.getElementById('whynext'); if (!el || !live()) return;
+        const why = await whyWrong(ex.startFen, second[0], before, ae);
+        if (why && live()) el.innerHTML = `<b>Why not the next best, ${esc(second[1])}?</b> ${why}`; else el.remove();
       })();
     }
     $('#again').onclick = () => go('cop');
