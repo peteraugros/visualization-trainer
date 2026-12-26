@@ -491,7 +491,7 @@ function runCop(ex: CopEx) {
     <ul class="small scale"><li><b>Calm:</b> nothing is threatened. Play a good, safe move.</li>
       <li><b>Sharp:</b> danger is here, but several moves deal with it. Calculate to tell the safe moves from the losing ones.</li>
       <li><b>Critical:</b> one move matters. Calculate until you find it.</li></ul>
-    <div class="choices big3"><button data-c="play" title="${MEANING.play}">Calm</button><button data-c="sharp" title="${MEANING.sharp}">Sharp</button><button data-c="calculate" title="${MEANING.calculate}">Critical</button></div>
+    <div class="choices big3"><button data-c="play" data-tip="${MEANING.play}">Calm</button><button data-c="sharp" data-tip="${MEANING.sharp}">Sharp</button><button data-c="calculate" data-tip="${MEANING.calculate}">Critical</button></div>
     <p class="hint">Take your time. You'll play a move next.</p>
     <details class="howto"><summary>How to decide</summary>${copTestHtml}</details>`);
   bindPath(learnCtx);

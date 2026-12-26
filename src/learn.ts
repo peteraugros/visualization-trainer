@@ -171,7 +171,7 @@ function progress(ctx: Ctx): string {
 }
 // Automated browser tests (dev server only) read the current position from here.
 const devHook = (e: LearnEx) => { if (import.meta.env.DEV) (window as unknown as { __vtLearn?: LearnEx }).__vtLearn = e; };
-const callButtons = (disabled = false) => `<div class="choices big3">${LABELS.map(l => `<button data-c="${l}" title="${MEANING[l]}"${disabled ? ' disabled' : ''}>${name(l)}</button>`).join('')}</div>`;
+const callButtons = (disabled = false) => `<div class="choices big3">${LABELS.map(l => `<button data-c="${l}" data-tip="${MEANING[l]}"${disabled ? ' disabled' : ''}>${name(l)}</button>`).join('')}</div>`;
 
 // ---------- Phase 2: the help panel ----------
 // After a wrong call: one sentence and one highlight, then Try again, Hint, Show me why,

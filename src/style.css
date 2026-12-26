@@ -197,3 +197,28 @@ p.q { font-weight: 600; margin: 10px 0 6px; }
 .learnfold { margin: 0 0 12px; }
 .learnfold > summary { cursor: pointer; font-size: 13px; color: #555; margin-bottom: 8px; }
 .learnfold:not([open]) > summary { margin-bottom: 0; }
+/* Hover descriptions on the Calm / Sharp / Critical buttons: above the button, in the label's colour. */
+.big3 button[data-tip] { position: relative; }
+.big3 button[data-tip]::after {
+  content: attr(data-tip); position: absolute; bottom: calc(100% + 10px); left: 50%; transform: translateX(-50%) translateY(4px);
+  width: max-content; max-width: 220px; padding: 8px 10px; border-radius: 8px; z-index: 20;
+  font-size: 13px; font-weight: 500; line-height: 1.35; text-align: left; white-space: normal; color: #fff;
+  background: var(--tip); box-shadow: 0 4px 14px rgba(0,0,0,.18);
+  opacity: 0; pointer-events: none; transition: opacity .12s, transform .12s;
+}
+.big3 button[data-tip]::before {
+  content: ''; position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%) translateY(4px);
+  border: 6px solid transparent; border-bottom: 0; border-top-color: var(--tip); z-index: 20;
+  opacity: 0; pointer-events: none; transition: opacity .12s, transform .12s;
+}
+.big3 button[data-tip]:hover::after, .big3 button[data-tip]:hover::before,
+.big3 button[data-tip]:focus-visible::after, .big3 button[data-tip]:focus-visible::before { opacity: 1; transform: translateX(-50%) translateY(0); }
+.big3 button[data-c="play"] { --tip: #2e7d4f; }
+.big3 button[data-c="sharp"] { --tip: #b86e00; }
+.big3 button[data-c="calculate"] { --tip: #b3261e; }
+@media (hover: none) { .big3 button[data-tip]::after, .big3 button[data-tip]::before { display: none; } }
+/* Keep the outer tooltips inside the panel: anchor to the button's edge, not its middle. */
+.big3 button[data-c="play"]::after { left: 0; transform: translateY(4px); }
+.big3 button[data-c="calculate"]::after { left: auto; right: 0; transform: translateY(4px); }
+.big3 button[data-c="play"]:hover::after, .big3 button[data-c="play"]:focus-visible::after,
+.big3 button[data-c="calculate"]:hover::after, .big3 button[data-c="calculate"]:focus-visible::after { transform: translateY(0); }
