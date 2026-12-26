@@ -471,7 +471,9 @@ function runLearn() {
   if (new URLSearchParams(location.search).get('lesson') === 'fork' && !lessonOpened) { lessonOpened = true; return learnCtx.runLesson(); }
   const forced = FORCE && COP.some(e => e.id === FORCE);
   if (forced) { learnCtx.state().step = 5; return runCop(pickCop()); }
-  runStep(learnCtx);
+  // Practice leads; the learning steps are optional, inside the "Learn step by step" fold.
+  if (import.meta.env.DEV) (window as unknown as { __vtResume?: () => void }).__vtResume = () => runStep(learnCtx); // browser tests: resume a seeded step
+  runCop(pickCop());
 }
 const partsHtml = (ps: Part[]) => ps.map(p => `<span class="${p.ok === true ? 'ok' : p.ok === false ? 'bad' : ''}">${esc(p.text)}</span>`).join(' ');
 const copTestHtml = `<ol class="small">${COP_TEST.map(t => `<li>${esc(t)}</li>`).join('')}</ol>`;

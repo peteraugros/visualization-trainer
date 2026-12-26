@@ -33,7 +33,8 @@ Unit tests: `npm test` (uses the pinned `tsx` devDependency).
 
 **Calculate or Play teaching path** (`src/learn.ts`, `src/signs.ts`): five steps (Show,
 Together, Try, Mix, Test) built on a four-question checklist (kings, loose pieces, their
-threat, my forcing moves). Every position-specific sentence is computed from the board and
+threat, my forcing moves). The section opens on practice; the steps and the fork lesson are
+optional, in the closed "Learn step by step" fold above the question. Every position-specific sentence is computed from the board and
 the stored engine analysis. A wrong call opens the help panel (Try again, three hints, Show
 me why, Show the answer, One like this). Moving up: 4 of the last 5 calls right without
 hints; two misses in a row go back to Together. The path bar lets anyone jump to any step.

@@ -66,8 +66,9 @@ const MEANING: Record<CopLabel, string> = {
 
 export function pathBar(ctx: Ctx, current: number) {
   const st = ctx.state();
-  return `<div class="lessonrow"><button class="lessonbtn" id="lesson-fork">Lesson: the fork</button><span class="small">Start here if you are new.</span></div><div class="path" role="navigation" aria-label="Learning steps">${STEPS.map((s, i) =>
-    `<button data-step="${i + 1}" class="${i + 1 === current ? 'on' : ''}${i + 1 < st.step ? ' done' : ''}">${i + 1}. ${s}</button>`).join('')}</div>`;
+  // Optional and tucked away: practice (step 5) is the leading view, so the fold starts closed there.
+  return `<details class="learnfold"${current < 5 ? ' open' : ''}><summary>Learn step by step (optional)</summary><div class="lessonrow"><button class="lessonbtn" id="lesson-fork">Lesson: the fork</button><span class="small">Start here if you are new.</span></div><div class="path" role="navigation" aria-label="Learning steps">${STEPS.map((s, i) =>
+    `<button data-step="${i + 1}" class="${i + 1 === current ? 'on' : ''}${i + 1 < st.step ? ' done' : ''}">${i + 1}. ${s}</button>`).join('')}</div></details>`;
 }
 export function bindPath(ctx: Ctx) {
   const lb = document.getElementById('lesson-fork'); if (lb) lb.onclick = () => ctx.runLesson();
