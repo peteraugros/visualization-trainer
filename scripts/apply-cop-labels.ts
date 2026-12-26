@@ -4,7 +4,7 @@
 // A position is used in the app only when its label is the same at both depths (and,
 // for a critical position, its prepared line still starts with the best move).
 //   npx tsx scripts/apply-cop-labels.ts
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { stableLabel } from '../src/labels';
 import { Chess } from 'chess.js';
 
@@ -37,6 +37,16 @@ for (const e of cop) {
   else { e.label = 'sharp'; delete e.kind; }
   e.stable = usable;
   add(`${old} -> ${label}${usable ? '' : ' (not used)'}`);
+}
+// Engine lines for the feedback (scripts/analyse-cop-lines.py): the opponent's line after a
+// pass, and the most tempting losing check or capture with its refutation.
+const keep = (l: any) => l && { sans: l.sans, uci: l.uci, mine: l.mine, theirs: l.theirs, net: l.net, mate: l.mate, ...(l.scoreMate ? { scoreMate: true } : {}) };
+if (existsSync('scripts/data/cop-lines.json')) {
+  const L = JSON.parse(readFileSync('scripts/data/cop-lines.json', 'utf8'));
+  for (const e of cop) {
+    const l = L[e.id]; if (!l) continue;
+    e.passLine = keep(l.pass) ?? null; e.tempting = keep(l.tempting) ?? null; e.forcingCount = l.forcing;
+  }
 }
 writeFileSync('src/cop.json', JSON.stringify(cop));
 console.log(Object.entries(tally).sort().map(([k, v]) => `${k}: ${v}`).join('\n'));

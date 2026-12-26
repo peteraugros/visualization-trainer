@@ -38,6 +38,11 @@ the stored engine analysis. A wrong call opens the help panel (Try again, three 
 me why, Show the answer, One like this). Moving up: 4 of the last 5 calls right without
 hints; two misses in a row go back to Together. The path bar lets anyone jump to any step.
 
+**The fork lesson** (`src/lesson-fork.ts`, open with `?lesson=fork` or the "Lesson: the fork"
+button): pass, find Black's fork by hand, watch what it wins, find two fixes, compare the
+same board with the rook on a1, decide play or calculate for both, then meet "sharp". No
+numbers or scores; optional read aloud. Engine lines: `python3 scripts/analyse-cop-lines.py`.
+
 **Questions** (`src/questions.ts`, applied by `npx tsx scripts/build-questions.ts`): Follow and
 Branches questions must need the board. No square named in a question or accepted as an answer may
 appear in the moves shown, there are no check/checkmate questions, and some Follow lines stop before

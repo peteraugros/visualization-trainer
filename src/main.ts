@@ -13,6 +13,7 @@ import { trainingPools, trainingCandidates, type AssessForms } from './pools';
 import { followQuestions } from './questions';
 import { runStep, pathBar, bindPath, type Ctx as LearnCtx, type LearnState, type Twin } from './learn';
 import twinData from './twins.json';
+import { runForkLesson, cleanupLesson } from './lesson-fork';
 
 type Base = { id: string; gameUrl: string; lichessRating: number; startFen: string; turn: Color; pieces: number; rating: number };
 // cut: how many plies of the line are shown (the rest, the mate, is for the student to find).
@@ -50,7 +51,7 @@ Object.assign(DB, trainingPools(DB as unknown as Record<string, { id: string }[]
 
 // ---------- saved progress ----------
 type Result = { t: number; type: string; id: string; score: number; delta: number; rated: boolean };
-type Store = { learn?: LearnState; rating: number; ratedCount: number; mode: 'training' | 'rated'; source: 'lichess' | 'cvc'; cvc: Record<number, number>; history: Result[]; daily: Record<string, { score: number; total: number; secs: number }> };
+type Store = { readAloud?: boolean; learn?: LearnState; rating: number; ratedCount: number; mode: 'training' | 'rated'; source: 'lichess' | 'cvc'; cvc: Record<number, number>; history: Result[]; daily: Record<string, { score: number; total: number; secs: number }> };
 const KEY = 'vt-progress-v1';
 const store: Store = Object.assign(
   { rating: 1200, ratedCount: 0, mode: 'training', source: 'lichess', cvc: {}, history: [], daily: {} },
@@ -203,6 +204,7 @@ document.querySelectorAll<HTMLButtonElement>('#nav button').forEach(b => b.addEv
 let viewGen = 0;
 function go(view: string) {
   viewGen++;
+  cleanupLesson();
   if (store.source === 'cvc' && !['course', 'profile'].includes(view)) view = 'course';
   if (store.source === 'lichess' && view === 'course') view = 'follow';
   current = view;
@@ -439,6 +441,7 @@ function passHtml(ex: CopEx) {
 }
 // ---------- Calculate or Play: the learning path (src/learn.ts) ----------
 // Twins are pairs Peter has approved (src/twins.json); none are shown until he has.
+let lessonOpened = false; // ?lesson=fork opens the fork lesson once, e.g. from a link a coach sends
 const learnCtx: LearnCtx = {
   h, panel, ctl, note, esc,
   show: (fen, o, lm) => showFen(fen, o, lm),
@@ -453,8 +456,19 @@ const learnCtx: LearnCtx = {
   track: () => {},
   chart: (m, named, mine) => scoreChart(m, named, mine),
   newView: () => { const g = ++viewGen; return () => g === viewGen; },
+  moveInput: (fen, color, after) => cg.set({ fen, turnColor: color,
+    movable: { free: false, color, dests: posFromFen(fen).dests(), showDests: true,
+      events: { after: (o: Key, d: Key) => { cg.set({ movable: { color: undefined, dests: new Map() }, draggable: { enabled: false }, selectable: { enabled: false } }); after(uciFrom(fen, o, d)); } } },
+    draggable: { enabled: true }, selectable: { enabled: true } }),
+  runLesson: () => runForkLesson({
+    cg, h, note, esc,
+    newView: () => { const g = ++viewGen; return () => g === viewGen; },
+    back: () => go('cop'),
+    readAloud: { get: () => !!store.readAloud, set: v => { store.readAloud = v; save(); } },
+  }),
 };
 function runLearn() {
+  if (new URLSearchParams(location.search).get('lesson') === 'fork' && !lessonOpened) { lessonOpened = true; return learnCtx.runLesson(); }
   const forced = FORCE && COP.some(e => e.id === FORCE);
   if (forced) { learnCtx.state().step = 5; return runCop(pickCop()); }
   runStep(learnCtx);
@@ -476,7 +490,7 @@ function runCop(ex: CopEx) {
       <li><b>Sharp:</b> danger is here, but several moves deal with it. Calculate to tell the safe moves from the losing ones.</li>
       <li><b>Critical:</b> one move matters. Calculate until you find it.</li></ul>
     <div class="choices big3"><button data-c="play">Calm</button><button data-c="sharp">Sharp</button><button data-c="calculate">Critical</button></div>
-    <p class="hint">Decide fast, the way you would at the board. You'll play a move next.</p>
+    <p class="hint">Take your time. You'll play a move next.</p>
     <details class="howto"><summary>How to decide</summary>${copTestHtml}</details>`);
   bindPath(learnCtx);
   panel.querySelectorAll<HTMLButtonElement>('.choices button').forEach(b => (b.onclick = () => chosen(b.dataset.c as CopEx['label'])));
@@ -1328,5 +1342,5 @@ renderHeader();
 // Beta participants who haven't done the baseline, and anyone arriving with ?beta=CODE,
 // start on the Progress page where the study card is.
 const betaLanding = new URLSearchParams(location.search).has('beta') || (R.isParticipant() && !R.participant()!.baseline);
-go(store.source === 'cvc' ? 'course' : betaLanding ? 'profile' : 'follow');
+go(store.source === 'cvc' ? 'course' : new URLSearchParams(location.search).get('lesson') === 'fork' ? 'cop' : betaLanding ? 'profile' : 'follow');
 R.startSession(current);

@@ -158,7 +158,8 @@ ul.scale li { margin: 2px 0; }
 .path { display: flex; gap: 4px; margin: 0 0 12px; flex-wrap: wrap; }
 .path button { flex: 1; font-size: 12px; padding: 6px 4px; border-radius: 6px; min-width: 0; }
 .path button.on { background: #2e6b4f; color: #fff; border-color: #2e6b4f; }
-.path button.done:not(.on) { border-color: #2e6b4f; color: #2e6b4f; }
+.path button.done:not(.on) { background: #dcefe4; border-color: #2e6b4f; color: #123d2a; font-weight: 600; }
+.path button:not(.on):not(.done) { background: #fff; color: #222; }
 ol.check { padding-left: 20px; margin: 8px 0; }
 ol.check li { margin: 6px 0; }
 ol.check li.ok b { color: inherit; }
@@ -170,3 +171,26 @@ ol.check li.ok b { color: inherit; }
 .ctlrow button { padding: 10px 16px; }
 .replay button.on { background: #2e6b4f; color: #fff; }
 p.q { font-weight: 600; margin: 10px 0 6px; }
+/* The fork lesson */
+.lessonrow { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; flex-wrap: wrap; }
+.lessonbtn { background: #fff7e0; border: 2px solid #c9a227; font-weight: 600; padding: 8px 14px; border-radius: 8px; }
+.lessonbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; flex-wrap: wrap; }
+.lessonbar .ghost { font-size: 13px; padding: 6px 10px; }
+.aloud { font-size: 14px; display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.lesson p.big { font-size: 19px; line-height: 1.45; margin: 8px 0; }
+.lesson .fixes { font-size: 16px; margin-top: 12px; }
+.lesson .ctlrow button { font-size: 17px; padding: 12px 20px; }
+#boardnote .taken { display: inline-flex; align-items: center; gap: 4px; font-size: 15px; }
+#boardnote .taken .pc-svg { width: 28px; height: 28px; vertical-align: middle; }
+.pair { display: flex; gap: 14px; width: min(560px, calc(100vw - 40px)); }
+.pair .mini { flex: 1; min-width: 0; }
+.pair .miniboard { width: 100%; aspect-ratio: 1; }
+.pair .minilbl { font-weight: 700; margin-bottom: 4px; }
+.pair .choices { margin-top: 8px; display: flex; gap: 6px; }
+.pair .choices button { flex: 1; font-size: 16px; padding: 10px 4px; }
+.pair .minimsg { font-size: 15px; min-height: 2.6em; margin: 6px 0 0; }
+@media (max-width: 520px) {
+  .pair { gap: 8px; }
+  .pair .choices { flex-direction: column; }
+  .pair .choices button { font-size: 15px; padding: 9px 2px; }
+}

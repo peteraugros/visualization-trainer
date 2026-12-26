@@ -86,6 +86,20 @@ const mv = (e: C, san: string) => e.moves.find(m => m[1] === san)!;
   const calm = (copAll as unknown as any[]).filter(e => e.label3 === 'calm' && e.stable);
   check('signs: every calm position shows nothing urgent', calm.every(e => signsOf(e).signs.join() === 'nothing-urgent'), String(calm.length));
 }
+// Teaching report 2026-12-25, Part 4 (feedback bugs), on the positions it reviewed.
+{
+  const { signsOf } = await import('../src/signs');
+  const { whyLabel } = await import('../src/learn');
+  const by = (id: string) => (copAll as unknown as any[]).find(e => e.id === id);
+  const mix1 = by('2IfI5-puzzle'), mix2 = by('2J5Mk-puzzle'), test = by('10Aic-before'), tog = by('2IfuL-before');
+  check('bug 2: a queen escaping (Qc5) is not a threat', !signsOf(mix1).signs.includes('their-threat'), JSON.stringify(signsOf(mix1).signs));
+  check('bug 1: a check that wins a rook is a threat, not king danger', signsOf(tog).signs.includes('their-threat') && !signsOf(tog).signs.includes('king-danger'), JSON.stringify(signsOf(tog).signs));
+  const w = whyLabel(mix2, signsOf(mix2), 'sharp');
+  check('bug 3: Show me why explains critical against the call made', /Only Rd1\+ works/.test(w) && /critical, not sharp/.test(w), w);
+  const ws = whyLabel(tog, signsOf(tog), 'play');
+  check('bug 3: sharp names the threat in pieces', /Qxc8\+ would win a rook/.test(ws) && /sharp, not calm/.test(ws), ws);
+  check('bug 6: the calm Test position names the tempting capture', test.tempting?.sans[0] === 'Rxd5' && test.tempting.net < 0);
+}
 // Labels: unit rules.
 {
   const flat = Array.from({ length: 30 }, (_, i) => [`m${i}`, `m${i}`, 40 - i, i < 12 ? i / 3 : 10] as [string, string, number, number]);

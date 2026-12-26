@@ -11,12 +11,14 @@
 // Every position-specific sentence comes from the rules library or the stored engine
 // analysis (src/signs.ts). The general teaching sentences are drafts for Peter to approve
 // (marked DRAFT below).
+import { Chess } from 'chess.js';
 import type { DrawShape, Key, Color } from './board';
-import { signsOf, pieceAt, SIGN_TEXT, type Sign, type SignDetail } from './signs';
+import { signsOf, pieceAt, winsText, listOf, SIGN_TEXT, type Sign, type SignDetail, type LineInfo } from './signs';
 import { callVerdict, LABEL_NAME, CLOSE, BLUNDER, type CopLabel, type ScoredMove } from './explain';
 
 export type LearnEx = { id: string; startFen: string; turn: Color; label: CopLabel; rating: number; moves: ScoredMove[];
-  pass?: number | null; threat?: string | null; label3?: string; stable?: boolean };
+  pass?: number | null; threat?: string | null; label3?: string; stable?: boolean;
+  passLine?: LineInfo | null; tempting?: LineInfo | null; forcingCount?: number };
 export type Twin = { id: string; a: LearnEx; b: LearnEx; critical: 'a' | 'b'; changed: string };
 export type LearnState = { step: number; last: boolean[]; misses: number; together: number };
 export type Ctx = {
@@ -34,11 +36,15 @@ export type Ctx = {
   track: (kind: string, data: Record<string, unknown>) => void;
   chart: (moves: ScoredMove[], named: boolean, mine?: string) => string;
   newView: () => () => boolean; // starts a new view; returns live()
+  /** Lets the student play one move for color on fen; after gets the move in UCI. */
+  moveInput: (fen: string, color: Color, after: (uci: string) => void) => void;
+  runLesson: () => void; // the fork lesson (src/lesson-fork.ts), outside the five steps
 };
 
 const strip = (t: string) => { const x = t.replace(/^(Yes|No): /, ''); return x[0].toUpperCase() + x.slice(1); };
 // A sign in a sentence about the student: "you have a strong forcing move".
 const said = (s: Sign) => SIGN_TEXT[s].replace(/^I have/, 'You have').toLowerCase();
+const flipTurn = (fen: string) => { const f = fen.split(' '); f[1] = f[1] === 'w' ? 'b' : 'w'; f[3] = '-'; return f.join(' '); };
 const STEPS = ['Show', 'Together', 'Try', 'Mix', 'Test'];
 const LABELS: CopLabel[] = ['play', 'sharp', 'calculate'];
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -60,10 +66,11 @@ const MEANING: Record<CopLabel, string> = {
 
 export function pathBar(ctx: Ctx, current: number) {
   const st = ctx.state();
-  return `<div class="path" role="navigation" aria-label="Learning steps">${STEPS.map((s, i) =>
+  return `<div class="lessonrow"><button class="lessonbtn" id="lesson-fork">Lesson: the fork</button><span class="small">Start here if you are new.</span></div><div class="path" role="navigation" aria-label="Learning steps">${STEPS.map((s, i) =>
     `<button data-step="${i + 1}" class="${i + 1 === current ? 'on' : ''}${i + 1 < st.step ? ' done' : ''}">${i + 1}. ${s}</button>`).join('')}</div>`;
 }
 export function bindPath(ctx: Ctx) {
+  const lb = document.getElementById('lesson-fork'); if (lb) lb.onclick = () => ctx.runLesson();
   ctx.panel.querySelectorAll<HTMLButtonElement>('.path button').forEach(b => (b.onclick = () => {
     const st = ctx.state(); st.step = +b.dataset.step!; st.last = []; st.misses = 0; ctx.save(); runStep(ctx);
   }));
@@ -85,11 +92,10 @@ function moveArrow(uci: string | null, brush: DrawShape['brush']): DrawShape[] {
 function evidence(e: LearnEx, d: SignDetail, sign: Sign): { yes: boolean; text: string; shapes: DrawShape[] } {
   const yes = d.signs.includes(sign);
   if (sign === 'king-danger') {
-    if (!yes) return { yes, text: 'No: neither king is in danger.', shapes: [] };
+    if (!yes) return { yes, text: 'No: there is no checkmate in the air for either side.', shapes: [] };
     const best = e.moves[0];
-    if (best[2] >= 9000) return { yes, text: `Yes: you have a forced mate, starting ${best[1]}.`, shapes: moveArrow(best[0], 'blue') };
-    if (d.threat && /[+#]/.test(d.threat)) return { yes, text: `Yes: if you passed, they would play ${d.threat}${d.threat.endsWith('#') ? ', checkmate' : ', a check'}.`, shapes: moveArrow(d.threatUci, 'red') };
-    return { yes, text: 'Yes: you are in check.', shapes: [] };
+    if (d.myMate) return { yes, text: `Yes: you have a forced checkmate, starting ${best[1]}.`, shapes: moveArrow(best[0], 'blue') };
+    return { yes, text: `Yes: if you passed, they would play ${d.threat} and give checkmate.`, shapes: moveArrow(d.threatUci, 'red') };
   }
   if (sign === 'loose-piece') {
     if (!yes) return { yes, text: 'No: nothing is unprotected and attacked.', shapes: [] };
@@ -98,11 +104,22 @@ function evidence(e: LearnEx, d: SignDetail, sign: Sign): { yes: boolean; text: 
     return { yes, text: `Yes: ${pieceAt(e.startFen, sq)} can be won.${both}`, shapes: [d.mine, d.theirs].filter(Boolean).map(s => ({ orig: s!, brush: 'yellow' as const })) };
   }
   if (sign === 'their-threat') {
-    if (!yes) return { yes, text: 'No: if you passed, they would gain almost nothing.', shapes: [] };
-    return { yes, text: `Yes: if you passed, they would play ${d.threat} and gain a lot.`, shapes: moveArrow(d.threatUci, 'red') };
+    if (!yes) {
+      const pl = e.passLine;
+      return { yes, text: pl?.sans[0] ? `No: if you passed, their best is ${pl.sans[0]}, and it wins nothing.` : 'No: if you passed, they would win nothing.', shapes: [] };
+    }
+    return { yes, text: `Yes: if you passed, they would play ${d.threat} and ${winsText(d.threatWins, d.threatGives, d.threatMate)}.`, shapes: moveArrow(d.threatUci, 'red') };
   }
-  if (!yes) return { yes, text: 'No: none of your checks or captures does better than a quiet move.', shapes: [] };
-  return { yes, text: `Yes: ${d.forcing} does something no quiet move does.`, shapes: moveArrow(e.moves[0][0], 'blue') };
+  if (!yes) {
+    // Report bug 6: name the most tempting check or capture and show why it fails.
+    const t = e.tempting;
+    if (!e.forcingCount && !t) return { yes, text: 'No: you have no checks or captures.', shapes: [] };
+    if (!t || t.sans.length < 2) return { yes, text: 'No: none of your checks or captures wins anything.', shapes: [] };
+    const after = t.sans.slice(1, 3).join(' ');
+    const lost = t.net < 0 ? `you lose ${listOf(t.mine.filter((x, i) => i < t.mine.length).map(p => `a ${p}`))}${t.theirs.length ? ` and only get ${listOf(t.theirs.map(p => `a ${p}`))}` : ''}` : `it does less than ${e.moves[0][1]}`;
+    return { yes, text: `No: ${t.sans[0]} looks tempting, but after ${after}, ${lost}.`, shapes: moveArrow(t.uci[0], 'red') };
+  }
+  return { yes, text: `Yes: ${d.forcing} is much stronger than any quiet move.`, shapes: moveArrow(e.moves[0][0], 'blue') };
 }
 /** Three hint levels for the call: where to look, which piece, the idea. */
 function hints(e: LearnEx, d: SignDetail): { text: string; shapes: DrawShape[] }[] {
@@ -158,12 +175,32 @@ const callButtons = (disabled = false) => `<div class="choices big3">${LABELS.ma
 // ---------- Phase 2: the help panel ----------
 // After a wrong call: one sentence and one highlight, then Try again, Hint, Show me why,
 // Show the answer, One like this. The answer is never shown before a retry is offered.
-function helpPanel(ctx: Ctx, e: LearnEx, d: SignDetail, opts: { retry: () => void; next: (sameLabel?: CopLabel) => void; onHint: () => void }) {
+/** Report bug 4: one prompt about this position instead of "check the questions again". */
+function nudge(e: LearnEx, d: SignDetail): string {
+  if (d.threatUci) return `Pass, and look at what ${pieceAt(e.startFen, d.threatUci.slice(0, 2))} can do.`;
+  if (d.myMate) return `Look at the enemy king. Do you have a check that ends the game?`;
+  if (d.theirs) return `Look at ${pieceAt(e.startFen, d.theirs)}. Can you take it safely?`;
+  if (d.forcing) return `Look at ${pieceAt(e.startFen, e.moves[0][0].slice(0, 2))}. Does it have a strong check or capture?`;
+  if (e.label === 'sharp') return 'Count your moves that do not lose something.';
+  return 'Pass. Can they win anything? Can you?';
+}
+/** Report bug 3: why the position has its label, compared with the call the student made. */
+export function whyLabel(e: LearnEx, d: SignDetail, chose: CopLabel): string {
+  const work = e.moves.filter(m => m[3] <= CLOSE).map(m => m[1]);
+  const not = chose !== e.label ? `, not ${LABEL_NAME[chose]}` : '';
+  if (e.label === 'calculate') return `Only ${e.moves[0][1]} works; every other move gives something away. That makes it critical${not}.`;
+  if (e.label === 'sharp') {
+    const danger = d.threat ? `If you pass, ${d.threat} would ${winsText(d.threatWins, d.threatGives, d.threatMate)}. ` : '';
+    return `${danger}Several moves hold (${listOf(work.slice(0, 4))}), but many others lose. That makes it sharp${not}.`;
+  }
+  return `Nothing is threatened and nothing can be won, so many moves are fine. That makes it calm${not}.`;
+}
+function helpPanel(ctx: Ctx, e: LearnEx, d: SignDetail, opts: { retry: () => void; next: (sameLabel?: CopLabel) => void; onHint: () => void; chose: CopLabel }) {
   const hs = hints(e, d);
   let level = 0;
   const box = document.getElementById('help')!;
   ctx.panel.querySelectorAll<HTMLElement>('#tg-hint, #tr-hint, #mx-hint, #tg-out, #tr-out, #mx-out').forEach(x => (x.hidden = true));
-  box.innerHTML = `<p class="bad">Not quite. Check the four questions again.</p>
+  box.innerHTML = `<p class="bad">Not quite. ${ctx.esc(nudge(e, d))}</p>
     <div class="helpbtns"><button id="hp-retry" class="primary">Try again</button><button id="hp-hint">Hint</button>
     <button id="hp-why">Show me why</button><button id="hp-ans">Show the answer</button><button id="hp-like">One like this</button></div>
     <p id="hp-out" class="instr"></p>`;
@@ -179,14 +216,8 @@ function helpPanel(ctx: Ctx, e: LearnEx, d: SignDetail, opts: { retry: () => voi
   };
   document.getElementById('hp-why')!.onclick = () => {
     opts.onHint();
-    // The pass test, shown on the board: what they would play if it were their move.
-    if (d.threatUci) {
-      out.textContent = `If it were their move, they would play ${d.threat}. That is the danger in this position.`;
-      ctx.shapes(moveArrow(d.threatUci, 'red'));
-    } else {
-      out.innerHTML = `${ctx.esc(e.label === 'play' ? 'If it were their move, they would gain almost nothing.' : reason(e, d))}${ctx.chart(e.moves, false)}`;
-      ctx.shapes([]);
-    }
+    out.textContent = whyLabel(e, d, opts.chose);
+    ctx.shapes(d.threatUci ? moveArrow(d.threatUci, 'red') : e.label === 'calculate' ? moveArrow(e.moves[0][0], 'blue') : []);
   };
   document.getElementById('hp-ans')!.onclick = () => {
     opts.onHint();
@@ -282,7 +313,7 @@ function together(ctx: Ctx, forced?: LearnEx) {
       ctx.track('learn', { step: 2, id: e.id, label: e.label, call: b.dataset.c, call_pts: v.pts, hinted });
       if (v.pts < 1) {
         ctx.panel.querySelectorAll<HTMLButtonElement>('.choices button').forEach(x => (x.disabled = true));
-        return helpPanel(ctx, e, d, { retry: () => { ctx.panel.querySelectorAll<HTMLButtonElement>('.choices button').forEach(x => (x.disabled = false)); document.getElementById('help')!.innerHTML = ''; ctx.shapes([]); ctx.panel.querySelectorAll<HTMLElement>('#tg-hint, #tr-hint, #mx-hint, #tg-out, #tr-out, #mx-out').forEach(x => (x.hidden = false)); },
+        return helpPanel(ctx, e, d, { chose: b.dataset.c as CopLabel, retry: () => { ctx.panel.querySelectorAll<HTMLButtonElement>('.choices button').forEach(x => (x.disabled = false)); document.getElementById('help')!.innerHTML = ''; ctx.shapes([]); ctx.panel.querySelectorAll<HTMLElement>('#tg-hint, #tr-hint, #mx-hint, #tg-out, #tr-out, #mx-out').forEach(x => (x.hidden = false)); },
           next: l => together(ctx, l ? easier(ctx, l) : undefined), onHint: () => { hinted = true; } });
       }
       const st = ctx.state(); st.together++; ctx.save();
@@ -314,10 +345,36 @@ function tryIt(ctx: Ctx, forced?: LearnEx) {
     ctx.h(`${pathBar(ctx, 3)}<h2>Your turn</h2>
       <p class="instr">Answer the four questions, then make the call.</p>
       <ol class="check">${answers.join('')}</ol>
-      ${q < 4 ? `<p class="q">${ctx.esc(CHECKLIST[q].q)}</p><div class="choices"><button data-a="yes">Yes</button><button data-a="no">No</button></div>`
+      ${q < 4 && CHECKLIST[q].sign === 'their-threat'
+        ? `<p class="q">${ctx.esc(CHECKLIST[q].q)}</p><p class="instr">It is their move now. Play the move they would like most, or say there is nothing.</p><div class="choices"><button data-a="nothing">Nothing: no threat</button></div>`
+        : q < 4 ? `<p class="q">${ctx.esc(CHECKLIST[q].q)}</p><div class="choices"><button data-a="yes">Yes</button><button data-a="no">No</button></div>`
         : `<p class="q">Your call: calm, sharp or critical?</p>${callButtons()}<button class="ghost" id="tr-hint">Hint</button><p id="tr-out" class="instr"></p>`}
       <div id="help"></div>`);
     bindPath(ctx);
+    if (q < 4 && CHECKLIST[q].sign === 'their-threat') {
+      // Report bug 5: "what would they do?" is answered by playing their move.
+      const ev = evidence(e, d, 'their-threat');
+      const them: Color = e.turn === 'white' ? 'black' : 'white';
+      const fen = flipTurn(e.startFen);
+      ctx.note.textContent = `Pretend you passed: ${them === 'white' ? 'White' : 'Black'} to move`;
+      const answer = (ok: boolean, lead: string) => {
+        if (!ok) wrongChecks++;
+        answers.push(`<li class="${ok ? 'ok' : 'bad'}"><b>${ctx.esc(CHECKLIST[q].q)}</b> ${ok ? '✓' : '✗'}<br>${ctx.esc(lead + strip(ev.text))}</li>`);
+        q++;
+        ctx.show(e.startFen, e.turn);
+        ctx.note.textContent = `${e.turn === 'white' ? 'White' : 'Black'} to move · your turn`;
+        draw(); ctx.shapes(ev.shapes);
+      };
+      if (new Chess(e.startFen, { skipValidation: true }).isCheck()) { answer(true, 'You are in check, so passing is not possible. '); return; }
+      ctx.moveInput(fen, them, uci => {
+        if (!live()) return;
+        if (d.threatUci) answer(uci.slice(0, 4) === d.threatUci, uci.slice(0, 4) === d.threatUci ? 'Yes. ' : 'They have something stronger. ');
+        else answer(false, 'That wins nothing. ');
+      });
+      ctx.panel.querySelector<HTMLButtonElement>('[data-a="nothing"]')!.onclick = () =>
+        answer(!d.threatUci, d.threatUci ? 'There is a threat. ' : 'Right. ');
+      return;
+    }
     if (q < 4) {
       ctx.panel.querySelectorAll<HTMLButtonElement>('.choices button').forEach(b => (b.onclick = () => {
         const ev = evidence(e, d, CHECKLIST[q].sign);
@@ -338,7 +395,7 @@ function tryIt(ctx: Ctx, forced?: LearnEx) {
       ctx.panel.querySelectorAll<HTMLButtonElement>('.choices button').forEach(x => (x.disabled = true));
       if (v.pts < 1 && first) {
         first = false;
-        return helpPanel(ctx, e, d, { retry: () => { ctx.panel.querySelectorAll<HTMLButtonElement>('.choices button').forEach(x => (x.disabled = false)); document.getElementById('help')!.innerHTML = ''; ctx.shapes([]); ctx.panel.querySelectorAll<HTMLElement>('#tg-hint, #tr-hint, #mx-hint, #tg-out, #tr-out, #mx-out').forEach(x => (x.hidden = false)); },
+        return helpPanel(ctx, e, d, { chose: b.dataset.c as CopLabel, retry: () => { ctx.panel.querySelectorAll<HTMLButtonElement>('.choices button').forEach(x => (x.disabled = false)); document.getElementById('help')!.innerHTML = ''; ctx.shapes([]); ctx.panel.querySelectorAll<HTMLElement>('#tg-hint, #tr-hint, #mx-hint, #tg-out, #tr-out, #mx-out').forEach(x => (x.hidden = false)); },
           next: l => afterCall(ctx, () => tryIt(ctx, l ? ctx.pick(ctx.pool.filter(x => x.label === l && x.id !== e.id)) : undefined)), onHint: () => { hinted = true; } });
       }
       first = false;
@@ -424,7 +481,7 @@ function mix(ctx: Ctx, forced?: LearnEx) {
       first = false;
       record(ctx, false, hinted);
       ctx.track('learn', { step: 4, id: e.id, label: e.label, call, call_pts: v.pts, hinted });
-      return helpPanel(ctx, e, d, { retry: () => { ctx.panel.querySelectorAll<HTMLButtonElement>('.choices button').forEach(x => (x.disabled = false)); document.getElementById('help')!.innerHTML = ''; ctx.shapes([]); ctx.panel.querySelectorAll<HTMLElement>('#tg-hint, #tr-hint, #mx-hint, #tg-out, #tr-out, #mx-out').forEach(x => (x.hidden = false)); },
+      return helpPanel(ctx, e, d, { chose: call, retry: () => { ctx.panel.querySelectorAll<HTMLButtonElement>('.choices button').forEach(x => (x.disabled = false)); document.getElementById('help')!.innerHTML = ''; ctx.shapes([]); ctx.panel.querySelectorAll<HTMLElement>('#tg-hint, #tr-hint, #mx-hint, #tg-out, #tr-out, #mx-out').forEach(x => (x.hidden = false)); },
         next: l => afterCall(ctx, () => mix(ctx, l ? ctx.pick(ctx.pool.filter(x => x.label === l && x.id !== e.id)) : undefined)), onHint: () => { hinted = true; } });
     }
     const scored = first; first = false;

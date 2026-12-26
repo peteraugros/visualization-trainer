@@ -34,3 +34,19 @@ Review this list in February against the January study results.
   Show me why, Show the answer, One like this), "What did you notice?", moving up at 4 of 5
   and back after two misses. General teaching sentences are drafts for Peter to approve
   (marked DRAFT in src/learn.ts). Follow, Branches and Rebuild are unchanged.
+- **2026-12-25, teaching report (Downloads/calculate-or-play-teaching-report.md), Peter: "go".**
+  The fork lesson (src/lesson-fork.ts, "Lesson: the fork" button, or ?lesson=fork), outside
+  the five steps; engine lines in src/lessons/fork.json (scripts/analyse-cop-lines.py). The
+  eight Part 4 feedback bugs fixed. Stopped there: Peter tries the lesson with a student
+  before anything else is rebuilt.
+
+## Waiting on the student trial of the fork lesson
+
+| Added | Idea | Source | Notes |
+|---|---|---|---|
+| 2026-12-25 | A critical lesson in the same flow, where exactly one move stops the threat | teaching report Part 7 | Only if the trial goes well |
+| 2026-12-25 | A "winning shot" lesson where the student has the tactic, kept apart from danger | teaching report Part 7 | |
+| 2026-12-25 | More matched pairs, engine-checked: the calm board has no threat and no winning shot for either side | teaching report Part 7 | Same as the twins entry above |
+| 2026-12-25 | Rebuild Together, Try and Mix around "Pass. What is their worst move? Do I have a winning shot?", then count what works; one checklist everywhere; the student moves pieces in every step | teaching report Parts 1, 2, 7 | |
+| 2026-12-25 | The per-position ideas in the report's Part 5 table (e.g. Show 3 is an opportunity, not a danger; Mix 1 Qxh7+ first; the Test position's e4 that does not win the knight) | teaching report Part 5 | Part of the rebuild above |
+

@@ -1,0 +1,2060 @@
+{
+"A": "r5k1/1p3rpp/p2b1p2/8/4Pn2/P4N2/1B3PPP/2R2RK1 w - - 0 1",
+"B": "r5k1/1p3rpp/p2b1p2/8/4Pn2/P4N2/1B3PPP/R4RK1 w - - 0 1",
+"white": {
+"c1d1": {
+"san": "1. Rcd1 Rd8",
+"sans": [
+"Rcd1",
+"Rd8"
+],
+"uci": [
+"c1d1",
+"a8d8"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": -12,
+"works": true
+},
+"c1c4": {
+"san": "1. Rc4 Rff8",
+"sans": [
+"Rc4",
+"Rff8"
+],
+"uci": [
+"c1c4",
+"f7f8"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": -22,
+"works": true
+},
+"c1c2": {
+"san": "1. Rc2 Rc7 2. Rxc7 Bxc7",
+"sans": [
+"Rc2",
+"Rc7",
+"Rxc7",
+"Bxc7"
+],
+"uci": [
+"c1c2",
+"f7c7",
+"c2c7",
+"d6c7"
+],
+"mine": [
+"rook"
+],
+"theirs": [
+"rook"
+],
+"net": 0,
+"mate": false,
+"cp": -22,
+"works": true
+},
+"c1b1": {
+"san": "1. Rb1 Ne2+ 2. Kh1",
+"sans": [
+"Rb1",
+"Ne2+",
+"Kh1"
+],
+"uci": [
+"c1b1",
+"f4e2",
+"g1h1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": -34,
+"works": true
+},
+"c1a1": {
+"san": "1. Ra1 Ne2+ 2. Kh1",
+"sans": [
+"Ra1",
+"Ne2+",
+"Kh1"
+],
+"uci": [
+"c1a1",
+"f4e2",
+"g1h1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": -49,
+"works": true
+},
+"c1e1": {
+"san": "1. Rce1 Rd8",
+"sans": [
+"Rce1",
+"Rd8"
+],
+"uci": [
+"c1e1",
+"a8d8"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": -63,
+"works": true
+},
+"g1h1": {
+"san": "1. Kh1 Nd3",
+"sans": [
+"Kh1",
+"Nd3"
+],
+"uci": [
+"g1h1",
+"f4d3"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": -78,
+"works": true
+},
+"f3d4": {
+"san": "1. Nd4 Nd3 2. Rc2 Nxb2 3. Rxb2 Bxa3",
+"sans": [
+"Nd4",
+"Nd3",
+"Rc2",
+"Nxb2",
+"Rxb2",
+"Bxa3"
+],
+"uci": [
+"f3d4",
+"f4d3",
+"c1c2",
+"d3b2",
+"c2b2",
+"d6a3"
+],
+"mine": [
+"bishop",
+"pawn"
+],
+"theirs": [
+"knight"
+],
+"net": -1,
+"mate": false,
+"cp": -195,
+"works": false
+},
+"f1d1": {
+"san": "1. Rfd1 Ne2+ 2. Kf1 Nxc1 3. Rxd6",
+"sans": [
+"Rfd1",
+"Ne2+",
+"Kf1",
+"Nxc1",
+"Rxd6"
+],
+"uci": [
+"f1d1",
+"f4e2",
+"g1f1",
+"e2c1",
+"d1d6"
+],
+"mine": [
+"rook"
+],
+"theirs": [
+"bishop"
+],
+"net": -2,
+"mate": false,
+"cp": -335,
+"works": false
+},
+"f1e1": {
+"san": "1. Rfe1 Nd3 2. Red1 Nxc1 3. Rxd6",
+"sans": [
+"Rfe1",
+"Nd3",
+"Red1",
+"Nxc1",
+"Rxd6"
+],
+"uci": [
+"f1e1",
+"f4d3",
+"e1d1",
+"d3c1",
+"d1d6"
+],
+"mine": [
+"rook"
+],
+"theirs": [
+"bishop"
+],
+"net": -2,
+"mate": false,
+"cp": -351,
+"works": false
+},
+"g2g3": {
+"san": "1. g3 Ne2+ 2. Kg2 Nxc1 3. Rxc1",
+"sans": [
+"g3",
+"Ne2+",
+"Kg2",
+"Nxc1",
+"Rxc1"
+],
+"uci": [
+"g2g3",
+"f4e2",
+"g1g2",
+"e2c1",
+"f1c1"
+],
+"mine": [
+"rook"
+],
+"theirs": [
+"knight"
+],
+"net": -2,
+"mate": false,
+"cp": -406,
+"works": false
+},
+"g2g4": {
+"san": "1. g4 Ne2+ 2. Kg2 Nxc1 3. Rxc1",
+"sans": [
+"g4",
+"Ne2+",
+"Kg2",
+"Nxc1",
+"Rxc1"
+],
+"uci": [
+"g2g4",
+"f4e2",
+"g1g2",
+"e2c1",
+"f1c1"
+],
+"mine": [
+"rook"
+],
+"theirs": [
+"knight"
+],
+"net": -2,
+"mate": false,
+"cp": -417,
+"works": false
+},
+"e4e5": {
+"san": "1. e5 Ne2+ 2. Kh1 Nxc1 3. exd6",
+"sans": [
+"e5",
+"Ne2+",
+"Kh1",
+"Nxc1",
+"exd6"
+],
+"uci": [
+"e4e5",
+"f4e2",
+"g1h1",
+"e2c1",
+"e5d6"
+],
+"mine": [
+"rook"
+],
+"theirs": [
+"bishop"
+],
+"net": -2,
+"mate": false,
+"cp": -435,
+"works": false
+},
+"h2h4": {
+"san": "1. h4 Ne2+ 2. Kh1 Nxc1 3. Rxc1",
+"sans": [
+"h4",
+"Ne2+",
+"Kh1",
+"Nxc1",
+"Rxc1"
+],
+"uci": [
+"h2h4",
+"f4e2",
+"g1h1",
+"e2c1",
+"f1c1"
+],
+"mine": [
+"rook"
+],
+"theirs": [
+"knight"
+],
+"net": -2,
+"mate": false,
+"cp": -454,
+"works": false
+},
+"a3a4": {
+"san": "1. a4 Ne2+ 2. Kh1 Nxc1 3. Rxc1",
+"sans": [
+"a4",
+"Ne2+",
+"Kh1",
+"Nxc1",
+"Rxc1"
+],
+"uci": [
+"a3a4",
+"f4e2",
+"g1h1",
+"e2c1",
+"f1c1"
+],
+"mine": [
+"rook"
+],
+"theirs": [
+"knight"
+],
+"net": -2,
+"mate": false,
+"cp": -455,
+"works": false
+},
+"f3h4": {
+"san": "1. Nh4 Ne2+ 2. Kh1 Nxc1 3. Rxc1",
+"sans": [
+"Nh4",
+"Ne2+",
+"Kh1",
+"Nxc1",
+"Rxc1"
+],
+"uci": [
+"f3h4",
+"f4e2",
+"g1h1",
+"e2c1",
+"f1c1"
+],
+"mine": [
+"rook"
+],
+"theirs": [
+"knight"
+],
+"net": -2,
+"mate": false,
+"cp": -456,
+"works": false
+},
+"b2f6": {
+"san": "1. Bxf6 Ne2+ 2. Kh1 Nxc1",
+"sans": [
+"Bxf6",
+"Ne2+",
+"Kh1",
+"Nxc1"
+],
+"uci": [
+"b2f6",
+"f4e2",
+"g1h1",
+"e2c1"
+],
+"mine": [
+"rook"
+],
+"theirs": [
+"pawn"
+],
+"net": -4,
+"mate": false,
+"cp": -459,
+"works": false
+},
+"f3e5": {
+"san": "1. Ne5 Bxe5",
+"sans": [
+"Ne5",
+"Bxe5"
+],
+"uci": [
+"f3e5",
+"d6e5"
+],
+"mine": [
+"knight"
+],
+"theirs": [],
+"net": -3,
+"mate": false,
+"cp": -468,
+"works": false
+},
+"h2h3": {
+"san": "1. h3 Ne2+ 2. Kh1 Nxc1 3. Rxc1",
+"sans": [
+"h3",
+"Ne2+",
+"Kh1",
+"Nxc1",
+"Rxc1"
+],
+"uci": [
+"h2h3",
+"f4e2",
+"g1h1",
+"e2c1",
+"f1c1"
+],
+"mine": [
+"rook"
+],
+"theirs": [
+"knight"
+],
+"net": -2,
+"mate": false,
+"cp": -470,
+"works": false
+},
+"b2e5": {
+"san": "1. Be5 Ne2+ 2. Kh1 Nxc1 3. Bxd6",
+"sans": [
+"Be5",
+"Ne2+",
+"Kh1",
+"Nxc1",
+"Bxd6"
+],
+"uci": [
+"b2e5",
+"f4e2",
+"g1h1",
+"e2c1",
+"e5d6"
+],
+"mine": [
+"rook"
+],
+"theirs": [
+"bishop"
+],
+"net": -2,
+"mate": false,
+"cp": -479,
+"works": false
+},
+"f3g5": {
+"san": "1. Ng5 fxg5",
+"sans": [
+"Ng5",
+"fxg5"
+],
+"uci": [
+"f3g5",
+"f6g5"
+],
+"mine": [
+"knight"
+],
+"theirs": [],
+"net": -3,
+"mate": false,
+"cp": -480,
+"works": false
+},
+"f3d2": {
+"san": "1. Nd2 Ne2+ 2. Kh1 Nxc1 3. Bxc1",
+"sans": [
+"Nd2",
+"Ne2+",
+"Kh1",
+"Nxc1",
+"Bxc1"
+],
+"uci": [
+"f3d2",
+"f4e2",
+"g1h1",
+"e2c1",
+"b2c1"
+],
+"mine": [
+"rook"
+],
+"theirs": [
+"knight"
+],
+"net": -2,
+"mate": false,
+"cp": -484,
+"works": false
+},
+"b2d4": {
+"san": "1. Bd4 Ne2+ 2. Kh1 Nxc1 3. Rxc1 Bxa3",
+"sans": [
+"Bd4",
+"Ne2+",
+"Kh1",
+"Nxc1",
+"Rxc1",
+"Bxa3"
+],
+"uci": [
+"b2d4",
+"f4e2",
+"g1h1",
+"e2c1",
+"f1c1",
+"d6a3"
+],
+"mine": [
+"rook",
+"pawn"
+],
+"theirs": [
+"knight"
+],
+"net": -3,
+"mate": false,
+"cp": -497,
+"works": false
+},
+"f3e1": {
+"san": "1. Ne1 Ne2+ 2. Kh1 Nxc1 3. Bxc1",
+"sans": [
+"Ne1",
+"Ne2+",
+"Kh1",
+"Nxc1",
+"Bxc1"
+],
+"uci": [
+"f3e1",
+"f4e2",
+"g1h1",
+"e2c1",
+"b2c1"
+],
+"mine": [
+"rook"
+],
+"theirs": [
+"knight"
+],
+"net": -2,
+"mate": false,
+"cp": -499,
+"works": false
+},
+"c1c3": {
+"san": "1. Rc3 Ne2+ 2. Kh1 Nxc3 3. Bxc3",
+"sans": [
+"Rc3",
+"Ne2+",
+"Kh1",
+"Nxc3",
+"Bxc3"
+],
+"uci": [
+"c1c3",
+"f4e2",
+"g1h1",
+"e2c3",
+"b2c3"
+],
+"mine": [
+"rook"
+],
+"theirs": [
+"knight"
+],
+"net": -2,
+"mate": false,
+"cp": -509,
+"works": false
+},
+"b2c3": {
+"san": "1. Bc3 Ne2+ 2. Kh1 Nxc1 3. Rxc1",
+"sans": [
+"Bc3",
+"Ne2+",
+"Kh1",
+"Nxc1",
+"Rxc1"
+],
+"uci": [
+"b2c3",
+"f4e2",
+"g1h1",
+"e2c1",
+"f1c1"
+],
+"mine": [
+"rook"
+],
+"theirs": [
+"knight"
+],
+"net": -2,
+"mate": false,
+"cp": -518,
+"works": false
+},
+"b2a1": {
+"san": "1. Ba1 Ne2+ 2. Kh1 Nxc1 3. Rxc1",
+"sans": [
+"Ba1",
+"Ne2+",
+"Kh1",
+"Nxc1",
+"Rxc1"
+],
+"uci": [
+"b2a1",
+"f4e2",
+"g1h1",
+"e2c1",
+"f1c1"
+],
+"mine": [
+"rook"
+],
+"theirs": [
+"knight"
+],
+"net": -2,
+"mate": false,
+"cp": -521,
+"works": false
+},
+"c1c8": {
+"san": "1. Rc8+ Rxc8",
+"sans": [
+"Rc8+",
+"Rxc8"
+],
+"uci": [
+"c1c8",
+"a8c8"
+],
+"mine": [
+"rook"
+],
+"theirs": [],
+"net": -5,
+"mate": false,
+"cp": -542,
+"works": false
+},
+"c1c5": {
+"san": "1. Rc5 Bxc5",
+"sans": [
+"Rc5",
+"Bxc5"
+],
+"uci": [
+"c1c5",
+"d6c5"
+],
+"mine": [
+"rook"
+],
+"theirs": [],
+"net": -5,
+"mate": false,
+"cp": -554,
+"works": false
+},
+"c1c6": {
+"san": "1. Rc6 bxc6",
+"sans": [
+"Rc6",
+"bxc6"
+],
+"uci": [
+"c1c6",
+"b7c6"
+],
+"mine": [
+"rook"
+],
+"theirs": [],
+"net": -5,
+"mate": false,
+"cp": -561,
+"works": false
+},
+"c1c7": {
+"san": "1. Rc7 Ne2+ 2. Kh1 Rxc7",
+"sans": [
+"Rc7",
+"Ne2+",
+"Kh1",
+"Rxc7"
+],
+"uci": [
+"c1c7",
+"f4e2",
+"g1h1",
+"f7c7"
+],
+"mine": [
+"rook"
+],
+"theirs": [],
+"net": -5,
+"mate": false,
+"cp": -563,
+"works": false
+}
+},
+"passA": {
+"g8h8": {
+"san": "1...Kh8 2. Rcd1",
+"sans": [
+"Kh8",
+"Rcd1"
+],
+"uci": [
+"g8h8",
+"c1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": -23
+},
+"g8f8": {
+"san": "1...Kf8 2. Rcd1",
+"sans": [
+"Kf8",
+"Rcd1"
+],
+"uci": [
+"g8f8",
+"c1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 20
+},
+"a8f8": {
+"san": "1...Raf8 2. Rcd1",
+"sans": [
+"Raf8",
+"Rcd1"
+],
+"uci": [
+"a8f8",
+"c1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 23
+},
+"a8e8": {
+"san": "1...Re8 2. Rcd1 Ne2+ 3. Kh1",
+"sans": [
+"Re8",
+"Rcd1",
+"Ne2+",
+"Kh1"
+],
+"uci": [
+"a8e8",
+"c1d1",
+"f4e2",
+"g1h1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 49
+},
+"a8d8": {
+"san": "1...Rd8 2. Rcd1",
+"sans": [
+"Rd8",
+"Rcd1"
+],
+"uci": [
+"a8d8",
+"c1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 56
+},
+"a8c8": {
+"san": "1...Rc8 2. Rxc8+ Rf8 3. Rxf8+ Bxf8",
+"sans": [
+"Rc8",
+"Rxc8+",
+"Rf8",
+"Rxf8+",
+"Bxf8"
+],
+"uci": [
+"a8c8",
+"c1c8",
+"f7f8",
+"c8f8",
+"d6f8"
+],
+"mine": [
+"rook",
+"rook"
+],
+"theirs": [
+"rook"
+],
+"net": -5,
+"mate": false,
+"cp": -531
+},
+"a8b8": {
+"san": "1...Rb8 2. Rcd1",
+"sans": [
+"Rb8",
+"Rcd1"
+],
+"uci": [
+"a8b8",
+"c1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 25
+},
+"a8a7": {
+"san": "1...Ra7 2. Rcd1",
+"sans": [
+"Ra7",
+"Rcd1"
+],
+"uci": [
+"a8a7",
+"c1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": -22
+},
+"f7f8": {
+"san": "1...Rff8 2. Rc2",
+"sans": [
+"Rff8",
+"Rc2"
+],
+"uci": [
+"f7f8",
+"c1c2"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 37
+},
+"f7e7": {
+"san": "1...Re7 2. Rcd1",
+"sans": [
+"Re7",
+"Rcd1"
+],
+"uci": [
+"f7e7",
+"c1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 45
+},
+"f7d7": {
+"san": "1...Rd7 2. Rcd1",
+"sans": [
+"Rd7",
+"Rcd1"
+],
+"uci": [
+"f7d7",
+"c1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 50
+},
+"f7c7": {
+"san": "1...Rc7 2. Rxc7 Bxc7",
+"sans": [
+"Rc7",
+"Rxc7",
+"Bxc7"
+],
+"uci": [
+"f7c7",
+"c1c7",
+"d6c7"
+],
+"mine": [
+"rook"
+],
+"theirs": [
+"rook"
+],
+"net": 0,
+"mate": false,
+"cp": 28
+},
+"d6f8": {
+"san": "1...Bf8 2. Rc2",
+"sans": [
+"Bf8",
+"Rc2"
+],
+"uci": [
+"d6f8",
+"c1c2"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 62
+},
+"d6b8": {
+"san": "1...Bb8 2. Rc8+ Rf8 3. Rxf8+ Kxf8",
+"sans": [
+"Bb8",
+"Rc8+",
+"Rf8",
+"Rxf8+",
+"Kxf8"
+],
+"uci": [
+"d6b8",
+"c1c8",
+"f7f8",
+"c8f8",
+"g8f8"
+],
+"mine": [
+"rook"
+],
+"theirs": [
+"rook"
+],
+"net": 0,
+"mate": false,
+"cp": 2
+},
+"d6e7": {
+"san": "1...Be7 2. Rcd1",
+"sans": [
+"Be7",
+"Rcd1"
+],
+"uci": [
+"d6e7",
+"c1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 23
+},
+"d6c7": {
+"san": "1...Bc7 2. Rc2",
+"sans": [
+"Bc7",
+"Rc2"
+],
+"uci": [
+"d6c7",
+"c1c2"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 21
+},
+"d6e5": {
+"san": "1...Be5 2. Nxe5 fxe5",
+"sans": [
+"Be5",
+"Nxe5",
+"fxe5"
+],
+"uci": [
+"d6e5",
+"f3e5",
+"f6e5"
+],
+"mine": [
+"bishop"
+],
+"theirs": [
+"knight"
+],
+"net": 0,
+"mate": false,
+"cp": -64
+},
+"d6c5": {
+"san": "1...Bc5 2. Rxc5",
+"sans": [
+"Bc5",
+"Rxc5"
+],
+"uci": [
+"d6c5",
+"c1c5"
+],
+"mine": [
+"bishop"
+],
+"theirs": [],
+"net": -3,
+"mate": false,
+"cp": -383
+},
+"d6b4": {
+"san": "1...Bb4 2. axb4 Ne2+ 3. Kh1 Nxc1 4. Bxc1",
+"sans": [
+"Bb4",
+"axb4",
+"Ne2+",
+"Kh1",
+"Nxc1",
+"Bxc1"
+],
+"uci": [
+"d6b4",
+"a3b4",
+"f4e2",
+"g1h1",
+"e2c1",
+"b2c1"
+],
+"mine": [
+"bishop",
+"knight"
+],
+"theirs": [
+"rook"
+],
+"net": -1,
+"mate": false,
+"cp": -115
+},
+"d6a3": {
+"san": "1...Bxa3 2. Bxa3 Ne2+ 3. Kh1 Nxc1 4. Rxc1",
+"sans": [
+"Bxa3",
+"Bxa3",
+"Ne2+",
+"Kh1",
+"Nxc1",
+"Rxc1"
+],
+"uci": [
+"d6a3",
+"b2a3",
+"f4e2",
+"g1h1",
+"e2c1",
+"f1c1"
+],
+"mine": [
+"bishop",
+"knight"
+],
+"theirs": [
+"pawn",
+"rook"
+],
+"net": 0,
+"mate": false,
+"cp": 131
+},
+"f4g6": {
+"san": "1...Ng6 2. g3",
+"sans": [
+"Ng6",
+"g3"
+],
+"uci": [
+"f4g6",
+"g2g3"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 20
+},
+"f4e6": {
+"san": "1...Ne6 2. e5 fxe5 3. Nxe5",
+"sans": [
+"Ne6",
+"e5",
+"fxe5",
+"Nxe5"
+],
+"uci": [
+"f4e6",
+"e4e5",
+"f6e5",
+"f3e5"
+],
+"mine": [
+"pawn"
+],
+"theirs": [
+"pawn"
+],
+"net": 0,
+"mate": false,
+"cp": 30
+},
+"f4h5": {
+"san": "1...Nh5 2. g3",
+"sans": [
+"Nh5",
+"g3"
+],
+"uci": [
+"f4h5",
+"g2g3"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": -36
+},
+"f4d5": {
+"san": "1...Nd5 2. exd5",
+"sans": [
+"Nd5",
+"exd5"
+],
+"uci": [
+"f4d5",
+"e4d5"
+],
+"mine": [
+"knight"
+],
+"theirs": [],
+"net": -3,
+"mate": false,
+"cp": -407
+},
+"f4h3": {
+"san": "1...Nh3+ 2. gxh3",
+"sans": [
+"Nh3+",
+"gxh3"
+],
+"uci": [
+"f4h3",
+"g2h3"
+],
+"mine": [
+"knight"
+],
+"theirs": [],
+"net": -3,
+"mate": false,
+"cp": -354
+},
+"f4d3": {
+"san": "1...Nd3 2. Rcd1 Bxh2+ 3. Kxh2 Nxb2",
+"sans": [
+"Nd3",
+"Rcd1",
+"Bxh2+",
+"Kxh2",
+"Nxb2"
+],
+"uci": [
+"f4d3",
+"c1d1",
+"d6h2",
+"g1h2",
+"d3b2"
+],
+"mine": [
+"bishop"
+],
+"theirs": [
+"pawn",
+"bishop"
+],
+"net": 1,
+"mate": false,
+"cp": 48
+},
+"f4g2": {
+"san": "1...Nxg2 2. Kxg2",
+"sans": [
+"Nxg2",
+"Kxg2"
+],
+"uci": [
+"f4g2",
+"g1g2"
+],
+"mine": [
+"knight"
+],
+"theirs": [
+"pawn"
+],
+"net": -2,
+"mate": false,
+"cp": -352
+},
+"f4e2": {
+"san": "1...Ne2+ 2. Kh1 Nxc1 3. Rxc1",
+"sans": [
+"Ne2+",
+"Kh1",
+"Nxc1",
+"Rxc1"
+],
+"uci": [
+"f4e2",
+"g1h1",
+"e2c1",
+"f1c1"
+],
+"mine": [
+"knight"
+],
+"theirs": [
+"rook"
+],
+"net": 2,
+"mate": false,
+"cp": 470
+},
+"h7h6": {
+"san": "1...h6 2. Rcd1",
+"sans": [
+"h6",
+"Rcd1"
+],
+"uci": [
+"h7h6",
+"c1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 20
+},
+"g7g6": {
+"san": "1...g6 2. Rc2",
+"sans": [
+"g6",
+"Rc2"
+],
+"uci": [
+"g7g6",
+"c1c2"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": -3
+},
+"b7b6": {
+"san": "1...b6 2. Rcd1",
+"sans": [
+"b6",
+"Rcd1"
+],
+"uci": [
+"b7b6",
+"c1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 7
+},
+"f6f5": {
+"san": "1...f5 2. Rcd1 fxe4",
+"sans": [
+"f5",
+"Rcd1",
+"fxe4"
+],
+"uci": [
+"f6f5",
+"c1d1",
+"f5e4"
+],
+"mine": [],
+"theirs": [
+"pawn"
+],
+"net": 1,
+"mate": false,
+"cp": 27
+},
+"a6a5": {
+"san": "1...a5 2. Rcd1",
+"sans": [
+"a5",
+"Rcd1"
+],
+"uci": [
+"a6a5",
+"c1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": -2
+},
+"h7h5": {
+"san": "1...h5 2. Rcd1",
+"sans": [
+"h5",
+"Rcd1"
+],
+"uci": [
+"h7h5",
+"c1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 17
+},
+"g7g5": {
+"san": "1...g5 2. Rcd1",
+"sans": [
+"g5",
+"Rcd1"
+],
+"uci": [
+"g7g5",
+"c1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": -22
+},
+"b7b5": {
+"san": "1...b5 2. Rc6",
+"sans": [
+"b5",
+"Rc6"
+],
+"uci": [
+"b7b5",
+"c1c6"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 7
+}
+},
+"passB": {
+"g8h8": {
+"san": "1...Kh8 2. Rad1",
+"sans": [
+"Kh8",
+"Rad1"
+],
+"uci": [
+"g8h8",
+"a1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": -20
+},
+"g8f8": {
+"san": "1...Kf8 2. Rfd1",
+"sans": [
+"Kf8",
+"Rfd1"
+],
+"uci": [
+"g8f8",
+"f1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 21
+},
+"a8f8": {
+"san": "1...Raf8 2. Rfd1",
+"sans": [
+"Raf8",
+"Rfd1"
+],
+"uci": [
+"a8f8",
+"f1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 10
+},
+"a8e8": {
+"san": "1...Re8 2. g3 Ne2+ 3. Kg2 Rxe4",
+"sans": [
+"Re8",
+"g3",
+"Ne2+",
+"Kg2",
+"Rxe4"
+],
+"uci": [
+"a8e8",
+"g2g3",
+"f4e2",
+"g1g2",
+"e8e4"
+],
+"mine": [],
+"theirs": [
+"pawn"
+],
+"net": 1,
+"mate": false,
+"cp": 32
+},
+"a8d8": {
+"san": "1...Rd8 2. Rad1",
+"sans": [
+"Rd8",
+"Rad1"
+],
+"uci": [
+"a8d8",
+"a1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 48
+},
+"a8c8": {
+"san": "1...Rc8 2. Rfd1",
+"sans": [
+"Rc8",
+"Rfd1"
+],
+"uci": [
+"a8c8",
+"f1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 35
+},
+"a8b8": {
+"san": "1...Rb8 2. Rfd1",
+"sans": [
+"Rb8",
+"Rfd1"
+],
+"uci": [
+"a8b8",
+"f1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 17
+},
+"a8a7": {
+"san": "1...Ra7 2. Rad1",
+"sans": [
+"Ra7",
+"Rad1"
+],
+"uci": [
+"a8a7",
+"a1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": -19
+},
+"f7f8": {
+"san": "1...Rff8 2. g3",
+"sans": [
+"Rff8",
+"g3"
+],
+"uci": [
+"f7f8",
+"g2g3"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 28
+},
+"f7e7": {
+"san": "1...Re7 2. Rfd1",
+"sans": [
+"Re7",
+"Rfd1"
+],
+"uci": [
+"f7e7",
+"f1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 12
+},
+"f7d7": {
+"san": "1...Rd7 2. Rad1",
+"sans": [
+"Rd7",
+"Rad1"
+],
+"uci": [
+"f7d7",
+"a1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 35
+},
+"f7c7": {
+"san": "1...Rc7 2. Rfd1",
+"sans": [
+"Rc7",
+"Rfd1"
+],
+"uci": [
+"f7c7",
+"f1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 29
+},
+"d6f8": {
+"san": "1...Bf8 2. Rfd1",
+"sans": [
+"Bf8",
+"Rfd1"
+],
+"uci": [
+"d6f8",
+"f1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 32
+},
+"d6b8": {
+"san": "1...Bb8 2. Rfd1",
+"sans": [
+"Bb8",
+"Rfd1"
+],
+"uci": [
+"d6b8",
+"f1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 4
+},
+"d6e7": {
+"san": "1...Be7 2. Rad1",
+"sans": [
+"Be7",
+"Rad1"
+],
+"uci": [
+"d6e7",
+"a1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 24
+},
+"d6c7": {
+"san": "1...Bc7 2. g3",
+"sans": [
+"Bc7",
+"g3"
+],
+"uci": [
+"d6c7",
+"g2g3"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 14
+},
+"d6e5": {
+"san": "1...Be5 2. Nxe5 fxe5 3. Bxe5 Ne2+ 4. Kh1",
+"sans": [
+"Be5",
+"Nxe5",
+"fxe5",
+"Bxe5",
+"Ne2+",
+"Kh1"
+],
+"uci": [
+"d6e5",
+"f3e5",
+"f6e5",
+"b2e5",
+"f4e2",
+"g1h1"
+],
+"mine": [
+"bishop",
+"pawn"
+],
+"theirs": [
+"knight"
+],
+"net": -1,
+"mate": false,
+"cp": -100
+},
+"d6c5": {
+"san": "1...Bc5 2. Rad1",
+"sans": [
+"Bc5",
+"Rad1"
+],
+"uci": [
+"d6c5",
+"a1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 52
+},
+"d6b4": {
+"san": "1...Bb4 2. axb4",
+"sans": [
+"Bb4",
+"axb4"
+],
+"uci": [
+"d6b4",
+"a3b4"
+],
+"mine": [
+"bishop"
+],
+"theirs": [],
+"net": -3,
+"mate": false,
+"cp": -375
+},
+"d6a3": {
+"san": "1...Bxa3 2. Rxa3 Ne2+ 3. Kh1",
+"sans": [
+"Bxa3",
+"Rxa3",
+"Ne2+",
+"Kh1"
+],
+"uci": [
+"d6a3",
+"a1a3",
+"f4e2",
+"g1h1"
+],
+"mine": [
+"bishop"
+],
+"theirs": [
+"pawn"
+],
+"net": -2,
+"mate": false,
+"cp": -365
+},
+"f4g6": {
+"san": "1...Ng6 2. Rfd1",
+"sans": [
+"Ng6",
+"Rfd1"
+],
+"uci": [
+"f4g6",
+"f1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 21
+},
+"f4e6": {
+"san": "1...Ne6 2. e5 fxe5",
+"sans": [
+"Ne6",
+"e5",
+"fxe5"
+],
+"uci": [
+"f4e6",
+"e4e5",
+"f6e5"
+],
+"mine": [],
+"theirs": [
+"pawn"
+],
+"net": 1,
+"mate": false,
+"cp": 36
+},
+"f4h5": {
+"san": "1...Nh5 2. Rfd1",
+"sans": [
+"Nh5",
+"Rfd1"
+],
+"uci": [
+"f4h5",
+"f1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": -9
+},
+"f4d5": {
+"san": "1...Nd5 2. exd5",
+"sans": [
+"Nd5",
+"exd5"
+],
+"uci": [
+"f4d5",
+"e4d5"
+],
+"mine": [
+"knight"
+],
+"theirs": [],
+"net": -3,
+"mate": false,
+"cp": -388
+},
+"f4h3": {
+"san": "1...Nh3+ 2. gxh3",
+"sans": [
+"Nh3+",
+"gxh3"
+],
+"uci": [
+"f4h3",
+"g2h3"
+],
+"mine": [
+"knight"
+],
+"theirs": [],
+"net": -3,
+"mate": false,
+"cp": -359
+},
+"f4d3": {
+"san": "1...Nd3 2. Rad1 Bxh2+ 3. Kxh2 Nxb2",
+"sans": [
+"Nd3",
+"Rad1",
+"Bxh2+",
+"Kxh2",
+"Nxb2"
+],
+"uci": [
+"f4d3",
+"a1d1",
+"d6h2",
+"g1h2",
+"d3b2"
+],
+"mine": [
+"bishop"
+],
+"theirs": [
+"pawn",
+"bishop"
+],
+"net": 1,
+"mate": false,
+"cp": 46
+},
+"f4g2": {
+"san": "1...Nxg2 2. Kxg2",
+"sans": [
+"Nxg2",
+"Kxg2"
+],
+"uci": [
+"f4g2",
+"g1g2"
+],
+"mine": [
+"knight"
+],
+"theirs": [
+"pawn"
+],
+"net": -2,
+"mate": false,
+"cp": -337
+},
+"f4e2": {
+"san": "1...Ne2+ 2. Kh1",
+"sans": [
+"Ne2+",
+"Kh1"
+],
+"uci": [
+"f4e2",
+"g1h1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 39
+},
+"h7h6": {
+"san": "1...h6 2. g3",
+"sans": [
+"h6",
+"g3"
+],
+"uci": [
+"h7h6",
+"g2g3"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 13
+},
+"g7g6": {
+"san": "1...g6 2. Rfd1",
+"sans": [
+"g6",
+"Rfd1"
+],
+"uci": [
+"g7g6",
+"f1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": -6
+},
+"b7b6": {
+"san": "1...b6 2. g3",
+"sans": [
+"b6",
+"g3"
+],
+"uci": [
+"b7b6",
+"g2g3"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 6
+},
+"f6f5": {
+"san": "1...f5 2. Ng5",
+"sans": [
+"f5",
+"Ng5"
+],
+"uci": [
+"f6f5",
+"f3g5"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 11
+},
+"a6a5": {
+"san": "1...a5 2. Rad1",
+"sans": [
+"a5",
+"Rad1"
+],
+"uci": [
+"a6a5",
+"a1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": -3
+},
+"h7h5": {
+"san": "1...h5 2. Rfd1",
+"sans": [
+"h5",
+"Rfd1"
+],
+"uci": [
+"h7h5",
+"f1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 5
+},
+"g7g5": {
+"san": "1...g5 2. Rfd1",
+"sans": [
+"g5",
+"Rfd1"
+],
+"uci": [
+"g7g5",
+"f1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": -15
+},
+"b7b5": {
+"san": "1...b5 2. Rfd1",
+"sans": [
+"b5",
+"Rfd1"
+],
+"uci": [
+"b7b5",
+"f1d1"
+],
+"mine": [],
+"theirs": [],
+"net": 0,
+"mate": false,
+"cp": 14
+}
+}
+}
