@@ -58,7 +58,7 @@ export const CHECKLIST: { sign: Sign; q: string }[] = [
   { sign: 'my-forcing-move', q: 'My forcing moves: does a check or capture win something?' },
 ];
 // DRAFT: what each label means, in student words.
-const MEANING: Record<CopLabel, string> = {
+export const MEANING: Record<CopLabel, string> = {
   play: 'Calm: nothing is threatened. Play a good, safe move.',
   sharp: 'Sharp: danger is here, but several moves deal with it. Calculate.',
   calculate: 'Critical: one move matters. Calculate until you find it.',
@@ -171,7 +171,7 @@ function progress(ctx: Ctx): string {
 }
 // Automated browser tests (dev server only) read the current position from here.
 const devHook = (e: LearnEx) => { if (import.meta.env.DEV) (window as unknown as { __vtLearn?: LearnEx }).__vtLearn = e; };
-const callButtons = (disabled = false) => `<div class="choices big3">${LABELS.map(l => `<button data-c="${l}"${disabled ? ' disabled' : ''}>${name(l)}</button>`).join('')}</div>`;
+const callButtons = (disabled = false) => `<div class="choices big3">${LABELS.map(l => `<button data-c="${l}" title="${MEANING[l]}"${disabled ? ' disabled' : ''}>${name(l)}</button>`).join('')}</div>`;
 
 // ---------- Phase 2: the help panel ----------
 // After a wrong call: one sentence and one highlight, then Try again, Hint, Show me why,
