@@ -50,3 +50,9 @@ Review this list in February against the January study results.
 | 2026-12-25 | Rebuild Together, Try and Mix around "Pass. What is their worst move? Do I have a winning shot?", then count what works; one checklist everywhere; the student moves pieces in every step | teaching report Parts 1, 2, 7 | |
 | 2026-12-25 | The per-position ideas in the report's Part 5 table (e.g. Show 3 is an opportunity, not a danger; Mix 1 Qxh7+ first; the Test position's e4 that does not win the knight) | teaching report Part 5 | Part of the rebuild above |
 
+## Course library (added 2026-12-25)
+
+Peter asked for both CVC books in the prototype (built behind a login; see README). Not yet in it:
+- Book 2's **preparatory positions** (about 1,870 diagrams, the counts in brackets in its ply table) and both books' **introductions and chapter introductions**. The grant covers them; they need extracting.
+- The 10 Book 1 and 9 Book 2 exercises whose moves didn't replay cleanly (`ok: false` in `content-private/cvc/book*-verified.json`), and the errata lists for Denis.
+

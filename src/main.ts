@@ -9,6 +9,7 @@ import { callVerdict, LABEL_NAME, type CopLabel } from './explain';
 import { materialChange, lineFromSans, reviewCop, scoreShape, forcingReport, COP_TEST, CLOSE, BLUNDER, headline, onlyMove, firstProblem, whySentence, sequenceResult, type ScoredMove, type Part } from './explain';
 import assessmentData from './assessment.json';
 import * as R from './research';
+import * as Lib from './library';
 import { trainingPools, trainingCandidates, type AssessForms } from './pools';
 import { followQuestions } from './questions';
 import { runStep, MEANING, pathBar, bindPath, type Ctx as LearnCtx, type LearnState, type Twin } from './learn';
@@ -51,7 +52,7 @@ Object.assign(DB, trainingPools(DB as unknown as Record<string, { id: string }[]
 
 // ---------- saved progress ----------
 type Result = { t: number; type: string; id: string; score: number; delta: number; rated: boolean };
-type Store = { readAloud?: boolean; learn?: LearnState; rating: number; ratedCount: number; mode: 'training' | 'rated'; source: 'lichess' | 'cvc'; cvc: Record<number, number>; history: Result[]; daily: Record<string, { score: number; total: number; secs: number }> };
+type Store = { readAloud?: boolean; learn?: LearnState; rating: number; ratedCount: number; mode: 'training' | 'rated'; source: 'lichess' | 'cvc'; cvc: Record<number, number>; cvc2?: Record<number, number>; cvcBook?: number; history: Result[]; daily: Record<string, { score: number; total: number; secs: number }> };
 const KEY = 'vt-progress-v1';
 const store: Store = Object.assign(
   { rating: 1200, ratedCount: 0, mode: 'training', source: 'lichess', cvc: {}, history: [], daily: {} },
@@ -180,13 +181,12 @@ function pickCop(): CopEx {
 
 // ---------- header ----------
 function renderHeader() {
-  if (!HAS_CVC) store.source = 'lichess';
-  $('#source').hidden = !HAS_CVC;
+  $('#source').hidden = false;
   document.querySelectorAll<HTMLButtonElement>('#source button').forEach(b => b.classList.toggle('on', b.dataset.src === store.source));
   document.querySelectorAll<HTMLButtonElement>('#nav button').forEach(b => { b.hidden = !!b.dataset.only && b.dataset.only !== store.source; });
   const credit = $('#credit');
-  credit.hidden = store.source !== 'cvc';
-  credit.textContent = store.source === 'cvc' ? `Course exercises: ${BOOK.title}. ${BOOK.credit}` : '';
+  credit.hidden = store.source !== 'cvc' || !HAS_CVC();
+  credit.textContent = !credit.hidden ? `Course exercises: ${BOOK.title}. ${BOOK.credit}` : '';
   $('#rating').innerHTML = `<span>${store.rating}</span><small>${store.ratedCount < 20 ? 'provisional' : 'rating'}</small>`;
   document.querySelectorAll<HTMLButtonElement>('#mode button').forEach(b => b.classList.toggle('on', b.dataset.mode === store.mode));
 }
@@ -998,10 +998,17 @@ function forcingMove(fen: string, uci: string) {
 declare const __CVC_PREVIEW__: boolean;
 type CvcEx = { n: number; ch: number; ply: number; eco: string | null; startFen: string; turn: Color; firstMoveNo: number;
   prompt: string; notes: string; answer: string; line: { san: string[]; uci: string[] }; solution: { san: string[]; uci: string[] } | null; material: boolean };
-const BOOK = book as unknown as { title: string; credit: string; sections: string[]; chapters: { n: number; title: string; section: number; count: number }[]; exercises: CvcEx[] };
-const HAS_CVC = BOOK.exercises.length > 0;
+type Book = { book?: number; title: string; credit: string; sections: string[]; chapters: { n: number; title: string; section: number; count: number }[]; exercises: CvcEx[] };
+// The private preview build bundles Book 1; the public site has no book content and
+// loads the books from the Elements of Chess server after sign-in (src/library.ts).
+const BUNDLED = book as unknown as Book;
+let BOOK: Book = BUNDLED;
+let bookNo = 1;
+const HAS_CVC = () => BOOK.exercises.length > 0;
+// Progress per book: Book 1 keeps the original key so earlier progress carries over.
+const prog = () => (bookNo === 2 ? (store.cvc2 ??= {}) : store.cvc);
 const cvcRating = (e: CvcEx) => 700 + 90 * e.ply;
-const asEx = (e: CvcEx) => ({ type: 'cvc', id: `cvc1-${e.n}`, rating: cvcRating(e) }) as unknown as Ex;
+const asEx = (e: CvcEx) => ({ type: 'cvc', id: `cvc${bookNo}-${e.n}`, rating: cvcRating(e) }) as unknown as Ex;
 const VAL: Record<string, number> = { pawn: 1, knight: 3, bishop: 3, rook: 5, queen: 9, king: 0 };
 const LETTER: Record<string, string> = { queen: 'Q', rook: 'R', bishop: 'B', knight: 'N', pawn: 'P' };
 function material(fen: string) {
@@ -1019,22 +1026,79 @@ function material(fen: string) {
 const diffLabel = (d: number) => (d === 0 ? 'Even' : d > 0 ? `White +${d}` : `Black +${-d}`);
 const chapterTitle = (c: number) => BOOK.chapters[c - 1]?.title ?? '';
 
-function runCourse() {
+// ---------- the library: sign in, pick a book ----------
+const setupToken = new URLSearchParams(location.search).get('setup');
+const libHead = '<h2>Chess Visualization Course</h2><p class="meta">By Ian Anderson · Gelvert Publishing</p>';
+function libErr(e: unknown) {
+  if (e instanceof Lib.SignedOut) return void runCourse();
+  const el = document.getElementById('lib-err'); if (el) el.textContent = (e as Error).message;
+}
+async function runCourse(): Promise<void> {
   showFen('8/8/8/8/8/8/8/8', 'white');
-  const done = (c: number) => BOOK.exercises.filter(e => e.ch === c && store.cvc[e.n] !== undefined).length;
+  if (BUNDLED.exercises.length || (Lib.signedIn() && BOOK !== BUNDLED)) return runChapters();
+  const live = learnCtx.newView();
+  if (setupToken && !Lib.signedIn()) {
+    h(`${libHead}<p class="instr">Choose a password for your account. At least 8 characters.</p>
+      <form id="lib-form" class="libform"><input id="lib-pass" type="password" autocomplete="new-password" placeholder="New password" minlength="8" required>
+      <button class="primary">Set password and sign in</button></form><p class="bad" id="lib-err"></p>`);
+    $('#lib-form').onsubmit = ev => { ev.preventDefault();
+      Lib.setPassword(setupToken, ($('#lib-pass') as HTMLInputElement).value).then(() => { history.replaceState(null, '', location.pathname); runCourse(); }).catch(libErr); };
+    return;
+  }
+  if (!Lib.signedIn()) {
+    h(`${libHead}<p class="instr">The course books are for invited players. Sign in with your trainer account.</p>
+      <form id="lib-form" class="libform"><input id="lib-email" type="email" autocomplete="username" placeholder="Email" required>
+      <input id="lib-pass" type="password" autocomplete="current-password" placeholder="Password" required>
+      <button class="primary">Sign in</button></form><p class="bad" id="lib-err"></p>
+      <p class="hint">No account? Ask Peter for an invitation. Forgot your password? Ask Peter for a new link.</p>`);
+    $('#lib-form').onsubmit = ev => { ev.preventDefault();
+      Lib.login(($('#lib-email') as HTMLInputElement).value, ($('#lib-pass') as HTMLInputElement).value).then(() => runCourse()).catch(libErr); };
+    return;
+  }
+  h(`${libHead}<p class="meta">Loading…</p><p class="bad" id="lib-err"></p>`);
+  let info: Awaited<ReturnType<typeof Lib.me>>;
+  try { info = await Lib.me(); } catch (e) { return libErr(e); }
+  if (!live()) return;
+  const out = '<button class="linkish small" id="lib-out">Sign out</button>';
+  if (!info.access || !info.books.length) {
+    h(`${libHead}<p class="instr">${info.access ? 'The books are not on the server yet. Please check back soon.' : 'Your access to the books is switched off. Ask Peter if this is a mistake.'}</p>${out}`);
+  } else {
+    h(`${libHead}<p class="instr">Signed in as ${esc(info.name)}. Choose a book.</p>
+      <div class="chapters">${info.books.map(b => `<button class="chap book" data-b="${b.book}"><span>${esc(b.title)}</span><small>${b.exercises} exercises</small></button>`).join('')}</div>
+      <p class="bad" id="lib-err"></p>${out}`);
+    panel.querySelectorAll<HTMLButtonElement>('[data-b]').forEach(b => (b.onclick = () => openBook(+b.dataset.b!)));
+    if (store.cvcBook && info.books.some(b => b.book === store.cvcBook)) return openBook(store.cvcBook);
+  }
+  $('#lib-out').onclick = () => { Lib.signOut(); BOOK = BUNDLED; renderHeader(); runCourse(); };
+}
+async function openBook(n: number) {
+  const live = learnCtx.newView();
+  h(`${libHead}<p class="meta">Opening the book…</p><p class="bad" id="lib-err"></p>`);
+  try {
+    const b = await Lib.getBook(n) as Book;
+    if (!live()) return;
+    BOOK = b; bookNo = n; store.cvcBook = n; save(); renderHeader(); runChapters();
+  } catch (e) { libErr(e); }
+}
+
+function runChapters() {
+  showFen('8/8/8/8/8/8/8/8', 'white');
+  const done = (c: number) => BOOK.exercises.filter(e => e.ch === c && prog()[e.n] !== undefined).length;
   const total = (c: number) => BOOK.exercises.filter(e => e.ch === c).length;
-  const next = BOOK.exercises.find(e => store.cvc[e.n] === undefined) ?? BOOK.exercises[0];
-  const doneAll = Object.keys(store.cvc).length;
+  const next = BOOK.exercises.find(e => prog()[e.n] === undefined) ?? BOOK.exercises[0];
+  const doneAll = Object.keys(prog()).length;
   h(`<h2>${esc(BOOK.title)}</h2>
+    <p class="meta">${esc(BOOK.credit)}</p>
     <p class="meta">${BOOK.exercises.length} exercises in ${BOOK.chapters.length} chapters · ${doneAll} done</p>
     <button class="primary" id="cont">${doneAll ? 'Continue' : 'Start'}: exercise ${next.n}</button>
     <div class="chapters">${BOOK.sections.map((sec, si) => `<h3>Section ${si + 1}. ${esc(sec)}</h3>
       ${BOOK.chapters.filter(c => c.section === si).map(c => `<button class="chap" data-c="${c.n}"><span>${c.n}. ${esc(c.title)}</span><small>${done(c.n)} / ${total(c.n)}</small></button>`).join('')}`).join('')}</div>
-    <p class="hint">${esc(BOOK.credit)}</p>`);
+    ${BUNDLED.exercises.length ? `<p class="hint">${esc(BOOK.credit)}</p>` : '<button class="ghost" id="books">All books</button>'}`);
   $('#cont').onclick = () => runCvc(next);
+  document.getElementById('books')?.addEventListener('click', () => { BOOK = BUNDLED; store.cvcBook = undefined; save(); renderHeader(); runCourse(); });
   panel.querySelectorAll<HTMLButtonElement>('.chap').forEach(b => (b.onclick = () => {
     const c = +b.dataset.c!;
-    runCvc(BOOK.exercises.find(e => e.ch === c && store.cvc[e.n] === undefined) ?? BOOK.exercises.find(e => e.ch === c)!);
+    runCvc(BOOK.exercises.find(e => e.ch === c && prog()[e.n] === undefined) ?? BOOK.exercises.find(e => e.ch === c)!);
   }));
 }
 
@@ -1107,7 +1171,7 @@ function runCvc(ex: CvcEx) {
   function finish(score: number, selfGraded: boolean, big: string) {
     const secs = Math.round((Date.now() - t0) / 1000);
     const delta = record(asEx(ex), score, selfGraded);
-    if (!retrying) store.cvc[ex.n] = score; save();
+    if (!retrying) prog()[ex.n] = score; save();
     const m = material(endFen);
     const lines: [string, Line][] = [['the moves', line]];
     if (sol) lines.push(['the answer key\'s moves', { san: sol.san, uci: sol.uci, fens: sol.fens }]);
@@ -1200,7 +1264,7 @@ function runProfile() {
     <table><tr><th>Follow the moves</th><td>${by('follow')}</td></tr>
     <tr><th>Branches</th><td>${by('branch')}</td></tr>
     <tr><th>Rebuild the position</th><td>${by('recall')}</td></tr>
-    <tr><th>Calculate or play?</th><td>${by('cop')}</td></tr>${HAS_CVC ? `<tr><th>CVC Book 1</th><td>${by('cvc')}</td></tr>` : ''}</table>
+    <tr><th>Calculate or play?</th><td>${by('cop')}</td></tr>${store.history.some(r => r.type === 'cvc') ? `<tr><th>Chess Visualization Course</th><td>${by('cvc')}</td></tr>` : ''}</table>
     <h3>Recent rated results</h3>
     ${rated.length ? `<table>${rated.slice(0, 10).map(r => `<tr><td>${new Date(r.t).toLocaleDateString()}</td><td>${r.type}</td><td>${Math.round(r.score * 100)}%</td><td>${r.delta >= 0 ? '+' : ''}${r.delta}</td></tr>`).join('')}</table>` : '<p class="meta">Switch to Rated mode to start a rating.</p>'}
     <p class="meta">Progress is saved in this browser only (prototype).</p>
@@ -1344,5 +1408,6 @@ renderHeader();
 // Beta participants who haven't done the baseline, and anyone arriving with ?beta=CODE,
 // start on the Progress page where the study card is.
 const betaLanding = new URLSearchParams(location.search).has('beta') || (R.isParticipant() && !R.participant()!.baseline);
+if (setupToken) store.source = 'cvc';
 go(store.source === 'cvc' ? 'course' : new URLSearchParams(location.search).get('lesson') === 'fork' ? 'cop' : betaLanding ? 'profile' : 'follow');
 R.startSession(current);

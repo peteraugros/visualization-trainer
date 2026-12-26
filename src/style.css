@@ -222,3 +222,7 @@ p.q { font-weight: 600; margin: 10px 0 6px; }
 .big3 button[data-c="calculate"]::after { left: auto; right: 0; transform: translateY(4px); }
 .big3 button[data-c="play"]:hover::after, .big3 button[data-c="play"]:focus-visible::after,
 .big3 button[data-c="calculate"]:hover::after, .big3 button[data-c="calculate"]:focus-visible::after { transform: translateY(0); }
+/* Course library sign-in */
+.libform { display: grid; gap: 8px; max-width: 320px; margin: 8px 0; }
+.libform input { padding: 10px 12px; border: 1px solid #ccc; border-radius: 8px; font: inherit; }
+.chap.book { flex-direction: column; gap: 2px; }

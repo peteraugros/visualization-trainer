@@ -19,6 +19,17 @@ The board and rules come from Lichess's chessground and chessops (GPL-3.0). `src
   - it finds the move sequence in the prompt (the longest legal run, whatever the phrasing) and replays it from the diagram;
   - it compares the result with the answer key's diagram, after playing the answer's own moves for "how does White mate" questions.
 - Extracted book content lives in `content-private/`, which git ignores and is never published from this repo.
+- `npx tsx scripts/prepare-cvc.ts <1|2> <verified.json> <out.json>` builds a book for the app (sections, chapters, credit line).
+
+## Course library (both books, signed-in accounts only)
+
+The author granted full use of CVC Books 1 and 2 on Elements of Chess on 2026-12-25, credited to
+Ian Anderson and Gelvert Publishing. The books are **not** in this public repo or its build: the
+Course view (`src/library.ts`) signs in to the Elements of Chess server (dayknight
+`routes/vtLibrary.js`) and fetches a book only for an account with access, keeping it in memory
+for the visit. Peter invites people from `vt-library-admin.html` on dayknight; each gets a
+one-time `?setup=` link to choose a password. Progress is per book (`cvc` for Book 1, `cvc2` for
+Book 2). `npm run build:cvc` still makes the private single-file preview with Book 1 bundled.
 
 ## Beta study
 

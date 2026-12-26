@@ -1,29 +1,23 @@
 // Turns verified CVC exercises (from import-cvc.ts) into the app's course format.
-// Usage: npx tsx scripts/prepare-cvc.ts <verified.json> <out.json>
+// Usage: npx tsx scripts/prepare-cvc.ts <1|2> <verified.json> <out.json>
 // The output is licensed book content: keep it in content-private/ (git-ignored).
 import { readFileSync, writeFileSync } from 'node:fs';
 
-const [, , inPath, outPath] = process.argv;
+const [, , bookArg, inPath, outPath] = process.argv;
+const bookNo = Number(bookArg);
+if (bookNo !== 1 && bookNo !== 2) throw new Error('first argument: book number, 1 or 2');
 const verified: any[] = JSON.parse(readFileSync(inPath, 'utf8'));
 
-const sections = [
-  'Series of Exchanges on a Single Square', 'Before and After', 'Two Sectors of the Board',
-  'Queens Under Attack', 'Rabid Pieces and Pawns', 'Three Sectors of the Board',
-];
-// [title, section index, number of exercises] in book order (from the book's ply table).
-const chapters: [string, number, number][] = [
-  ['Even Exchanges', 0, 20], ['Exchanges Involving an Extra Attacker', 0, 20], ['Exchanges Involving Pieces of Different Value', 0, 28],
-  ['Exchanges After Penetration', 0, 20], ['Exchanges Involving a Passed Pawn', 0, 32],
-  ['Preparatory Build-Up', 1, 36], ['After Effects', 1, 36], ['Exchanging to a Won Ending', 1, 36], ['Before and After', 1, 24],
-  ['Two Sectors of the Board (White To Play)', 2, 36], ['Two Sectors of the Board (Black To Play)', 2, 36], ['Multiple Imbalances', 2, 36], ['Expanding the Position', 2, 32],
-  ['First Player To Attack the Queen', 3, 32], ['Second Player To Attack the Queen', 3, 28], ['Desperado Queens', 3, 28], ['Double Desperados', 3, 20], ['Pins to the Queen', 3, 28],
-  ['Rabid Knights', 4, 36], ['Rabid Bishops', 4, 32], ['Rabid Pawns', 4, 28], ['Rabid Passed Pawns', 4, 36],
-  ['Three Sectors of the Board (White To Play)', 5, 36], ['Three Sectors of the Board (Black To Play)', 5, 28], ['Seeing Farther', 5, 32], ['Longer Variations', 5, 44],
-];
+// Section and chapter titles, exercises per chapter, title and copyright notice for each
+// book, from its contents page and ply table. Book material, so it lives with the rest of
+// the extracted content in content-private/cvc/structure.json (git-ignored), not here.
+type Structure = { title: string; copyright: string; total: number; sections: string[]; chapters: [string, number, number][] };
+const BOOKS: Record<string, Structure> = JSON.parse(readFileSync(new URL('../content-private/cvc/structure.json', import.meta.url), 'utf8'));
+const { title, copyright, total, sections, chapters } = BOOKS[bookNo];
 const chapterOf: number[] = [];
 let n = 1;
 chapters.forEach(([, , count], i) => { for (let k = 0; k < count; k++) chapterOf[n++] = i + 1; });
-if (n !== 801) throw new Error(`chapter counts add up to ${n - 1}, not 800`);
+if (n !== total + 1) throw new Error(`chapter counts add up to ${n - 1}, not ${total}`);
 
 // Footnote markers stuck to ordinary words ("count1" -> "count"). Words of 4+ lower-case letters only,
 // so squares and moves (exd8, Rxc8) are never touched.
@@ -48,8 +42,10 @@ const exercises = verified.filter(v => v.ok).map(v => ({
 }));
 
 writeFileSync(outPath, JSON.stringify({
-  title: 'Chess Visualization Course, Book 1: General Tactics',
-  credit: '© Gelvert Publishing LLC. Used with permission.',
+  book: bookNo, title,
+  // Credit asked for in the author's permission (2026-12-25): the author, under his pen
+  // name only, the publisher, and the original copyright notice.
+  credit: `By Ian Anderson. ${copyright}. All rights reserved. Used with permission.`,
   sections, chapters: chapters.map(([title, s, count], i) => ({ n: i + 1, title, section: s, count })),
   exercises,
 }));
